@@ -15,6 +15,9 @@ PICSEAL_REVIEW=1 blender --background --python art/prepare_projector_glb.py
 
 # 审查渲染（出 PNG 供视觉对照，不随发布分发）
 blender --background --python art/review_studio.py
+
+# 宣传静帧渲染（放映厅 / 档案墙 / 玻璃相框特写，产出 art/promo_render/，详见 promo/README.md）
+blender -b --python art/promo_stills.py -- --scene cinema --sizes 16x9,3x4,9x16
 ```
 
 ## 管线规范

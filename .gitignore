@@ -44,6 +44,13 @@ stats.html
 tsconfig.tsbuildinfo
 *.tsbuildinfo
 
+# promo（宣传物料：源码入库，成片 PNG/MP4 不入库）
+promo/out
+
+# Blender 宣传渲染大图（脚本 + 贴图可复现；交付 JPEG 在 public/promo/）
+art/promo_render/*.png
+!art/promo_render/textures/
+
 # blender review renders（审查 PNG 不随发布分发，参考项目同款边界）
 art/review/
 art/lib/__pycache__/
