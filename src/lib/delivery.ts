@@ -1,6 +1,6 @@
 'use client'
 
-import { Zip, ZipDeflate } from 'fflate'
+import { Zip, ZipPassThrough } from 'fflate'
 
 export function saveBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob)
@@ -16,8 +16,8 @@ export interface ZipEntry {
   blob: Blob
 }
 
-/** fflate 流式封装：压缩块回调式输出，内存峰值 ≈ 单文件 */
-export function createZipStream(onChunk: (chunk: Uint8Array) => void) {
+/** The photo codecs have already compressed the data. Stream encoded bytes without deflating twice. */
+export function createZipStream(onChunk: (chunk: Uint8Array) => void, drain?: () => Promise<void>) {
   const zip = new Zip((err, chunk, final) => {
     if (err) throw err
     if (chunk) onChunk(chunk)
@@ -26,9 +26,19 @@ export function createZipStream(onChunk: (chunk: Uint8Array) => void) {
   let ended = false
   return {
     async add(name: string, blob: Blob): Promise<void> {
-      const file = new ZipDeflate(name, { level: 3 })
+      const file = new ZipPassThrough(name)
       zip.add(file)
-      file.push(new Uint8Array(await blob.arrayBuffer()), true)
+      const reader = blob.stream().getReader()
+      try {
+        for (;;) {
+          const { done, value } = await reader.read()
+          file.push(value ?? new Uint8Array(), done)
+          await drain?.()
+          if (done) break
+        }
+      } finally {
+        reader.releaseLock()
+      }
     },
     end(): void {
       zip.end()
@@ -42,9 +52,10 @@ export function createZipStream(onChunk: (chunk: Uint8Array) => void) {
 async function buildZip(
   entries: AsyncIterable<ZipEntry> | Iterable<ZipEntry>,
   onChunk: (chunk: Uint8Array) => void,
-  onProgress?: (done: number) => void
+  onProgress?: (done: number) => void,
+  drain?: () => Promise<void>
 ): Promise<void> {
-  const stream = createZipStream(onChunk)
+  const stream = createZipStream(onChunk, drain)
   let done = 0
   for await (const entry of entries) {
     await stream.add(entry.name, entry.blob)
@@ -52,6 +63,7 @@ async function buildZip(
     onProgress?.(done)
   }
   stream.end()
+  await drain?.()
 }
 
 /**
@@ -85,13 +97,28 @@ export async function downloadZip(
       })
       const writable = await handle.createWritable()
       const writer = writable.getWriter()
-      await buildZip(entries, (chunk) => void writer.write(chunk), onProgress)
-      await writer.close()
+      const buffer: Uint8Array[] = []
+      try {
+        await buildZip(
+          entries,
+          (chunk) => buffer.push(chunk),
+          onProgress,
+          async () => {
+            for (const chunk of buffer) await writer.write(chunk)
+            buffer.length = 0
+          }
+        )
+        await writer.close()
+      } catch (error) {
+        await writer.abort().catch(() => {})
+        throw error
+      }
       return 'fs-access'
     } catch (err) {
       // AbortError = 用户取消
       if (err instanceof DOMException && err.name === 'AbortError') return 'cancelled'
-      // 其他错误走下载回退
+      // Async iterators are single-use. Never offer an incomplete archive on disk errors.
+      if (!(Symbol.iterator in entries)) throw err
     }
   }
 

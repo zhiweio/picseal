@@ -73,12 +73,14 @@ export class BeatEngine {
   /** 惰性创建音频图（必须在用户手势内首次调用） */
   private ensureGraph(): void {
     if (this.ctx) return
-    const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
+    const Ctx =
+      window.AudioContext ??
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
     this.ctx = new Ctx()
     this.audio = new Audio()
     this.audio.loop = true
     this.audio.crossOrigin = 'anonymous'
-    this.audio.src = this.opts.defaultSrc ?? mediaUrl('/audio/bgm.mp3')
+    this.audio.src = this.opts.defaultSrc ?? mediaUrl('/audio/picseal-score-v2.mp3')
     this.source = this.ctx.createMediaElementSource(this.audio)
     this.analyser = this.ctx.createAnalyser()
     this.analyser.fftSize = 1024
@@ -123,8 +125,8 @@ export class BeatEngine {
     const url = URL.createObjectURL(blob)
     const previous = this.audio!.src
     this.audio!.src = url
+    if (previous.startsWith('blob:')) URL.revokeObjectURL(previous)
     if (this.playing) return this.audio!.play().then(() => undefined)
-    void previous
     return Promise.resolve()
   }
 
@@ -140,7 +142,10 @@ export class BeatEngine {
     let bass = 0
     for (let i = 1; i <= BASS_BIN_COUNT; i += 1) bass += this.freq[i] ?? 0
     bass /= BASS_BIN_COUNT * 255
-    this.level = bass > this.level ? this.level + (bass - this.level) * 0.4 : this.level + (bass - this.level) * 0.06
+    this.level =
+      bass > this.level
+        ? this.level + (bass - this.level) * 0.4
+        : this.level + (bass - this.level) * 0.06
     this.onLevel?.(this.level)
 
     // 谱通量 onset（低频段）：能量突增 + 自适应阈值 + 冷却窗
@@ -159,6 +164,8 @@ export class BeatEngine {
     cancelAnimationFrame(this.raf)
     this.raf = 0
     this.audio?.pause()
+    if (this.audio?.src.startsWith('blob:')) URL.revokeObjectURL(this.audio.src)
+    this.audio?.removeAttribute('src')
     this.audio?.remove()
     void this.ctx?.close()
     this.ctx = null

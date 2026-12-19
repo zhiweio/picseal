@@ -8,6 +8,7 @@
 
 - 开场片段：*The Secret Life of Walter Mitty*（2013）© 20th Century Fox，影迷剪辑
 - 配乐：*Welcome Home* — Radical Face © Bear Tree Records
+- 当前默认配乐：*PICSEAL Darkroom Score V2*，本项目原创程序化配乐，随仓库本地分发
 
 ## 自备素材替换（可选 / Optional）
 
@@ -26,4 +27,4 @@ ffmpeg -i "<你的音频>.flac" -vn -c:a aac -b:a 192k public/cinema/welcome-hom
 
 ## 无素材时的回退
 
-未检测到上述文件时，放映室自动降级：跳过开场片段直接进入片头卡，配乐回退到 `public/audio/bgm.mp3`（Komiku，CC0）。
+未检测到上述文件时，放映室自动降级：跳过开场片段直接进入片头卡，配乐回退到 `public/audio/picseal-score-v2.mp3`（PICSEAL 原创本地配乐）。

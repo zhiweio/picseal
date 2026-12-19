@@ -214,7 +214,12 @@ export const BUILTIN_TEMPLATES: WatermarkTemplate[] = [
   nikonZ,
   cornerMinimal,
   caption,
-  centerLogo
+  centerLogo,
+  // 08 / inverse paper, using the same measured banner layout.
+  {
+    ...bannerClassic, id:'banner-night', name:'banner-night',
+    banner:{...bannerClassic.banner,bgColor:'#101721',textColor:'#f3f0e9',subColor:'#c6ced6',dividerColor:'#4e5861',rightAlign:'far'}
+  }
 ]
 
 export const DEFAULT_TEMPLATE_ID = 'banner'

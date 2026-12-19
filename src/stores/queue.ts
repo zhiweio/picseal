@@ -2,9 +2,9 @@
 
 import { create } from 'zustand'
 import type { OutputSettings, WatermarkTemplate } from '@/core/types'
-import { getRenderPool, TaskCancelled } from '@/workers/pool'
-import type { WorkerResponse } from '@/workers/protocol'
-import { sourceTypeOf, usePhotos, type PhotoItem } from '@/stores/photos'
+import { getRenderPool } from '@/workers/pool'
+import { getResizeKernel } from '@/lib/resize-kernel'
+import { sourceTypeOf, type PhotoItem } from '@/stores/photos'
 
 export type FrameStatus = 'pending' | 'rendering' | 'done' | 'failed' | 'cancelled'
 
@@ -15,6 +15,7 @@ export interface QueueFrame {
   filename?: string
   blob?: Blob
   resultSize?: number
+  exifFailed?: boolean
   error?: string
 }
 
@@ -26,11 +27,17 @@ interface QueueState {
   snapshot: { template: WatermarkTemplate; settings: OutputSettings; label: string } | null
   startedAt: number | null
   finishedAt: number | null
+  pausedAt: number | null
   /** 打包下载进度 */
   packing: boolean
   packedCount: number
 
-  start: (photos: PhotoItem[], template: WatermarkTemplate, settings: OutputSettings, label: string) => void
+  start: (
+    photos: PhotoItem[],
+    template: WatermarkTemplate,
+    settings: OutputSettings,
+    label: string
+  ) => void
   pause: () => void
   resume: () => void
   cancel: () => void
@@ -40,168 +47,159 @@ interface QueueState {
 }
 
 export function queueSummary(frames: QueueFrame[]) {
-  const done = frames.filter((f) => f.status === 'done').length
-  const failed = frames.filter((f) => f.status === 'failed').length
-  const pending = frames.filter(
-    (f) => f.status === 'pending' || f.status === 'rendering'
-  ).length
-  const settled = done + failed
-  return { done, failed, pending, total: frames.length, settled }
+  let done = 0,
+    failed = 0,
+    cancelled = 0
+  for (const frame of frames) {
+    if (frame.status === 'done') done++
+    if (frame.status === 'failed') failed++
+    if (frame.status === 'cancelled') cancelled++
+  }
+  const settled = done + failed + cancelled
+  return { done, failed, cancelled, pending: frames.length - settled, total: frames.length, settled }
 }
 
-function findPhoto(id: string): PhotoItem | undefined {
-  return usePhotos.getState().items.find((p) => p.id === id)
+const emptyBatch = {
+  frames: [] as QueueFrame[],
+  running: false,
+  paused: false,
+  pausedAt: null,
+  snapshot: null,
+  startedAt: null,
+  finishedAt: null,
+  packing: false,
+  packedCount: 0
 }
 
 export const useQueue = create<QueueState>((set, get) => {
-  const updateFrame = (photoId: string, patch: Partial<QueueFrame>) =>
-    set((state) => ({
-      frames: state.frames.map((f) => (f.photoId === photoId ? { ...f, ...patch } : f))
-    }))
+  // Keep the list, order and resize kernel stable across pauses and retries.
+  let originals: PhotoItem[] = []
+  let kernel: ReturnType<typeof getResizeKernel>
+  let controller = new AbortController()
+  let cursor = 0
+  let active = 0
 
-  const runOne = (
-    photo: PhotoItem,
-    template: WatermarkTemplate,
-    settings: OutputSettings,
-    index: number
-  ): Promise<void> => {
-    updateFrame(photo.id, { status: 'rendering', error: undefined })
-    return getRenderPool()
-      .run({
-        kind: 'export',
-        photoId: photo.id,
-        file: photo.file,
-        meta: photo.meta ?? {},
-        template,
-        settings,
-        sourceType: photo.sourceType ?? sourceTypeOf(photo.name) ?? 'jpeg',
-        index
-      })
-      .then((res: WorkerResponse) => {
-        if (res.ok && res.kind === 'export') {
-          updateFrame(photo.id, {
+  const updateFrame = (index: number, patch: Partial<QueueFrame>) =>
+    set((state) => {
+      const frame = state.frames[index]
+      if (!frame) return state
+      const frames = state.frames.slice()
+      frames[index] = { ...frame, ...patch }
+      return { frames }
+    })
+
+  const pump = () => {
+    const { running, paused, snapshot } = get()
+    if (!running || paused || !snapshot) return
+    const { signal } = controller
+    const pool = getRenderPool()
+    while (active < pool.size && cursor < originals.length) {
+      const index = cursor++
+      const photo = originals[index]
+      if (!photo || get().frames[index]?.status !== 'pending') continue
+      active++
+      updateFrame(index, { status: 'rendering' })
+      void pool
+        .run(
+          {
+            kind: 'export',
+            photoId: photo.id,
+            file: photo.file,
+            meta: photo.meta ?? {},
+            template: snapshot.template,
+            settings: snapshot.settings,
+            sourceType: photo.sourceType ?? sourceTypeOf(photo.name) ?? 'jpeg',
+            resizeKernel: kernel,
+            index
+          },
+          signal
+        )
+        .then((res) => {
+          if (signal.aborted) return
+          if (!res.ok || res.kind !== 'export') throw new Error('Export unavailable')
+          updateFrame(index, {
             status: 'done',
             blob: res.blob,
+            resultSize: res.blob.size,
             filename: res.filename,
-            resultSize: res.blob.size
+            exifFailed: res.exifFailed
           })
-        } else {
-          updateFrame(photo.id, { status: 'failed', error: 'unexpected response' })
-        }
-      })
-      .catch((err: Error) => {
-        updateFrame(photo.id, {
-          status: err instanceof TaskCancelled ? 'cancelled' : 'failed',
-          error: err instanceof TaskCancelled ? undefined : err.message
         })
-      })
+        .catch((error: Error) => {
+          if (!signal.aborted) updateFrame(index, { status: 'failed', error: error.message })
+        })
+        .finally(() => {
+          if (signal.aborted) return
+          active--
+          if (active === 0 && !queueSummary(get().frames).pending) {
+            set({ running: false, paused: false, pausedAt: null, finishedAt: Date.now() })
+          } else pump()
+        })
+    }
   }
 
-  const settleIfIdle = () => {
-    const busy = get().frames.some((f) => f.status === 'rendering' || f.status === 'pending')
-    if (!busy) set({ running: false, finishedAt: Date.now() })
+  const reset = () => {
+    controller.abort()
+    controller = new AbortController()
+    cursor = active = 0
+    originals = []
+    set(emptyBatch)
   }
 
   return {
-    frames: [],
-    running: false,
-    paused: false,
-    snapshot: null,
-    startedAt: null,
-    finishedAt: null,
-    packing: false,
-    packedCount: 0,
-
+    ...emptyBatch,
     start: (photos, template, settings, label) => {
-      if (photos.length === 0) return
+      if (!photos.length || get().running || get().packing) return
+      reset()
+      originals = photos.slice()
+      kernel = getResizeKernel()
       set({
         frames: photos.map((p) => ({ photoId: p.id, name: p.name, status: 'pending' })),
         running: true,
-        paused: false,
-        finishedAt: null,
         startedAt: Date.now(),
         snapshot: { template, settings, label }
       })
-
-      // 全部派发进池（池内 FIFO 排队），完成/失败逐帧更新
-      void Promise.all(
-        photos.map((photo, index) => runOne(photo, template, settings, index))
-      ).then(() => {
-        set({ running: false, finishedAt: Date.now() })
-      })
+      pump()
     },
-
     pause: () => {
-      const pendingIds = new Set(
-        get().frames.filter((f) => f.status === 'pending').map((f) => f.photoId)
-      )
-      getRenderPool().cancelQueued(
-        (req) => req.kind === 'export' && pendingIds.has(req.photoId)
-      )
-      set({ paused: true })
-      set((state) => ({
-        frames: state.frames.map((f) =>
-          f.status === 'pending' ? { ...f, status: 'cancelled' } : f
-        )
-      }))
-      settleIfIdle()
+      if (get().running && !get().paused) set({ paused: true, pausedAt: Date.now() })
     },
-
-    resume: () => set({ paused: false }),
-
+    resume: () => {
+      const { pausedAt, startedAt } = get()
+      if (pausedAt === null || startedAt === null) return
+      set({ paused: false, pausedAt: null, startedAt: startedAt + Date.now() - pausedAt })
+      pump()
+    },
     cancel: () => {
-      getRenderPool().cancelQueued((req) => req.kind === 'export')
+      if (!get().running) return
+      controller.abort()
+      controller = new AbortController()
+      active = 0
       set((state) => ({
-        frames: state.frames.map((f) =>
-          f.status === 'pending' || f.status === 'rendering'
-            ? { ...f, status: 'cancelled' }
-            : f
-        )
-      }))
-      settleIfIdle()
-    },
-
-    retryFailed: () => {
-      const state = get()
-      const snapshot = state.snapshot
-      if (!snapshot) return
-      const failedFrames = state.frames.filter((f) => f.status === 'failed')
-      if (failedFrames.length === 0) return
-
-      set((s) => ({
-        running: true,
-        finishedAt: null,
-        frames: s.frames.map((f) =>
-          f.status === 'failed' ? { ...f, status: 'pending', error: undefined } : f
-        )
-      }))
-
-      void Promise.all(
-        failedFrames.map((frame, i) => {
-          const photo = findPhoto(frame.photoId)
-          if (!photo) {
-            updateFrame(frame.photoId, { status: 'failed', error: 'photo not found' })
-            return Promise.resolve()
-          }
-          return runOne(photo, snapshot.template, snapshot.settings, i)
-        })
-      ).then(() => {
-        set({ running: false, finishedAt: Date.now() })
-      })
-    },
-
-    reset: () =>
-      set({
-        frames: [],
         running: false,
         paused: false,
-        snapshot: null,
-        startedAt: null,
+        pausedAt: null,
+        finishedAt: state.pausedAt ?? Date.now(),
+        frames: state.frames.map((f) =>
+          f.status === 'rendering' || f.status === 'pending' ? { ...f, status: 'cancelled' } : f
+        )
+      }))
+    },
+    retryFailed: () => {
+      const state = get()
+      if (state.running || state.packing || !queueSummary(state.frames).failed) return
+      cursor = 0
+      set({
+        running: true,
+        startedAt: Date.now() - ((state.finishedAt ?? 0) - (state.startedAt ?? 0)),
         finishedAt: null,
-        packing: false,
-        packedCount: 0
-      }),
-
+        frames: state.frames.map((f) =>
+          f.status === 'failed' ? { ...f, status: 'pending', error: undefined } : f
+        )
+      })
+      pump()
+    },
+    reset,
     setPacking: (packing, count) =>
       set((state) => ({ packing, packedCount: count ?? state.packedCount }))
   }

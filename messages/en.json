@@ -1,7 +1,7 @@
 {
   "brand": {
     "name": "PICSEAL",
-    "tagline": "Photo Archive",
+    "tagline": "Photo Archive Terminal",
     "taglineEn": "PHOTO ARCHIVE"
   },
   "nav": {
@@ -17,13 +17,13 @@
     "openFrame": "View Frame",
     "heroTitle": "Give every photo its provenance",
     "heroSub": "Camera-style info watermarks, generated entirely in your browser. No uploads, batch processing, EXIF preserved.",
-    "browsableHint": "Scroll to browse the archive wall, click a frame",
-    "templatesTitle": "Output Presets",
+    "browsableHint": "Scroll or use arrow keys / Click to inspect",
+    "templatesTitle": "Output specimens",
     "templatesSub": "Eight typographic layouts covering mainstream camera watermark styles",
     "localTitle": "Local Processing",
     "localDesc": "Decoding, compositing and encoding all happen in your browser. Photos never touch a server.",
     "batchTitle": "Batch Production",
-    "batchDesc": "Tune one frame, lock the config, produce the whole roll, download as archive.",
+    "batchDesc": "Tune one frame, apply its settings to the roll and download the results in one ZIP.",
     "exifTitle": "Metadata Preserved",
     "exifDesc": "Original EXIF is written back into exported JPEG, PNG and WebP files.",
     "startCta": "Drop photos to start",
@@ -31,8 +31,8 @@
     "footerDeploy": "Self-host",
     "skipIntro": "Skip",
     "bgm": {
-      "sourceDefault": "BGM · Komiku (CC0)",
-      "sourceUser": "BGM · Custom track",
+      "sourceDefault": "BGM / Komiku (CC0)",
+      "sourceUser": "BGM / Custom track",
       "buttonHint": "Change BGM: local file or https URL, kept in this browser only",
       "title": "Change BGM",
       "titleEn": "BGM SOURCE",
@@ -77,13 +77,34 @@
       "encourage6En": "THE WALL AWAITS",
       "encourage7": "A few frames short, go shoot",
       "encourage7En": "A FEW FRAMES SHORT, GO SHOOT"
-    }
+    },
+    "using": "Use in Studio",
+    "send": "Edit in Studio",
+    "architecture": "Pipeline & architecture",
+    "ingest": "Direct ingest",
+    "ingestHint": "Drop photos or folders, or click to browse",
+    "brandCoverage": "Camera brands",
+    "brandDesc": "Match camera marks and model lettering from EXIF.",
+    "rail": "Switch to lane {n}",
+    "browse": "Specimens",
+    "inspect": "Inspect current frame",
+    "touchHint": "Swipe to browse / Tap to inspect",
+    "fallback": "Static preview on this device. Explore all eight presets below.",
+    "sample": "Sample photograph",
+    "retry": "Render again",
+    "nextRow": "Next row",
+    "prevRow": "Previous row",
+    "noOriginal": "This archive holds a thumbnail. Import the original file in Studio to edit it.",
+    "noSeal": "The print could not be rendered. Showing the original.",
+    "enlarge": "Enlarge specimen",
+    "stamp": "Inspect & seal",
+    "dossier": "Specimen dossier"
   },
   "studio": {
-    "title": "Studio",
+    "title": "Darkroom Studio",
     "import": {
       "drop": "Drop photos",
-      "dropOr": "Drag, paste or click to choose — JPG / PNG / WebP / ZIP archives",
+      "dropOr": "Drop, paste or choose photos / ZIP archives supported",
       "chooseFiles": "Choose photos",
       "chooseFolder": "Choose folder",
       "chooseZip": "Choose archive",
@@ -93,7 +114,11 @@
       "parsing": "Parsing archive…",
       "zipTooLarge": "Archive exceeds 2 GB, consider splitting the import",
       "unsupported": "{name} is not a supported image format",
-      "empty": "No frames yet"
+      "empty": "No frames yet",
+      "zipError": "Cannot read the ZIP file {name}",
+      "noImages": "No supported photos found",
+      "local": "Photos stay on this device",
+      "paste": "Paste"
     },
     "frame": {
       "counter": "FRAME",
@@ -107,7 +132,10 @@
       "exifOk": "Capture info loaded",
       "removedOne": "Removed {name}",
       "removedMany": "Removed {count} frames",
-      "undo": "Undo"
+      "undo": "Undo",
+      "orderHint": "Drag to reorder, click a frame to edit",
+      "exifStatus": "Capture data",
+      "exifMissing": "No EXIF"
     },
     "template": {
       "label": "Output Preset",
@@ -126,7 +154,8 @@
       "show": "Show",
       "missing": "Missing fields",
       "missingDash": "Show '-'",
-      "missingHide": "Hide"
+      "missingHide": "Hide",
+      "modelDate": "Model and time"
     },
     "appearance": {
       "label": "Appearance",
@@ -168,7 +197,8 @@
       "advW500": "Medium",
       "advW600": "SemiBold",
       "advW700": "Bold",
-      "advW800": "ExtraBold"
+      "advW800": "ExtraBold",
+      "inkSize": "Ink height"
     },
     "export": {
       "label": "Delivery",
@@ -183,8 +213,9 @@
       "namingOriginal": "Original",
       "namingDate": "Capture time",
       "namingIndex": "Index",
-      "downloadThis": "Download current",
-      "batchRun": "Process all {count} frames"
+      "downloadThis": "Save current frame",
+      "batchRun": "Process all {count} frames",
+      "namingSequence": "Date / Frame / Original"
     },
     "preset": {
       "label": "Preset",
@@ -199,7 +230,8 @@
       "builtin": "Built-in",
       "custom": "Custom",
       "delete": "Delete",
-      "deleted": "Deleted"
+      "deleted": "Deleted",
+      "invalid": "Could not read the preset. Check the JSON file."
     },
     "queue": {
       "label": "Batch",
@@ -210,7 +242,7 @@
       "start": "Start",
       "running": "Running",
       "frame": "Frame",
-      "done": "Done {done} · Failed {failed}",
+      "done": "Done {done} / Failed {failed}",
       "pause": "Pause",
       "resume": "Resume",
       "cancel": "Cancel",
@@ -223,7 +255,15 @@
       "eta": "~{time} left",
       "failedReason": "Failed: {reason}",
       "viewResult": "View results",
-      "backToEdit": "Back to editing"
+      "backToEdit": "Back to editing",
+      "packError": "Could not create ZIP. Retry or download individual files.",
+      "restart": "New batch",
+      "failed": "{n} failed",
+      "cancelCount": "{n} cancelled",
+      "waiting": "Reading capture data",
+      "live": "Processing",
+      "missingExif": "Could not embed EXIF",
+      "lights": "Frame status matrix"
     },
     "compare": {
       "label": "Compare",
@@ -237,21 +277,42 @@
     "theme": {
       "night": "Night",
       "day": "Day"
-    }
+    },
+    "roll": "Load sample roll",
+    "sheet": "Contact sheet",
+    "clear": "Clear queue",
+    "removeSelected": "Remove selected ({n})",
+    "pin": "Pin as reference",
+    "backdrop": "Backdrop",
+    "tabs": {
+      "preset": "Preset",
+      "design": "Design",
+      "output": "Output"
+    },
+    "keys": "Browse    [SPACE] Original    [G] Grid    [⌘S] Save    [⌘↵] Batch",
+    "chamber": "Optical darkroom",
+    "slots": "Slot bindings",
+    "apply": "Return to frame",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "previewFailed": "Preview unavailable. Check the file and browser format support.",
+    "controls": "Studio controls",
+    "openReference": "Reference",
+    "saveError": "Could not export this frame. Check the image and try again."
   },
   "cinema": {
-    "title": "Projection",
-    "titleEn": "PROJECTION ROOM",
+    "title": "Darkroom Cinema",
+    "titleEn": "DARKROOM CINEMA",
     "back": "Back to studio",
-    "entryHint": "Turn your shots into a film / MAKE A FILM",
-    "needMore": "{count} more to go · keep shooting",
+    "entryHint": "Cut your frames into a screening / MAKE A SCREENING",
+    "needMore": "{count} more needed",
     "needMoreEn": "KEEP SHOOTING",
-    "needMoreLong": "{count} more photos before the reel can roll. Great films deserve a few more shutter clicks — keep going.",
-    "overLimit": "For the best pacing, up to {max} photos join the cut (evenly pre-selected in current order — adjust as you like)",
+    "needMoreLong": "Add {count} more photos or load the demo reel.",
+    "overLimit": "A reel holds up to {max} frames. We preselected an even spread in the current order. Adjust the selection in the lightbox.",
     "preview": "Preview screening",
     "record": "Render & download",
     "stop": "Stop",
-    "recording": "Screening & recording · keep this tab in the foreground until the progress line completes",
+    "recording": "Screening & recording / keep this tab in the foreground until the progress line completes",
     "done": "Film ready",
     "downloadAgain": "Download again",
     "formatNote": "This browser cannot record MP4; fell back to WebM (remux with a converter if needed)",
@@ -270,10 +331,10 @@
     "media": {
       "label": "Media",
       "labelEn": "MEDIA",
-      "introReady": "Opening clip · Walter Mitty (local)",
-      "introMissing": "Opening clip missing · will skip",
-      "musicMain": "Score · Radical Face — Welcome Home (local)",
-      "musicFallback": "Score · CC0 fallback (Komiku)",
+      "introReady": "Opening clip / Walter Mitty (local)",
+      "introMissing": "Opening clip missing / will skip",
+      "musicMain": "Score / PICSEAL Darkroom Score V2 (local)",
+      "musicFallback": "Score / PICSEAL Darkroom Score V2 (local)",
       "loadIntro": "Load opening clip",
       "loadMusic": "Load score",
       "localIntroPick": "Choose a local video file",
@@ -285,16 +346,20 @@
       "on": "ON",
       "off": "OFF",
       "introDisabled": "Opening clip disabled",
-      "musicDisabled": "Score disabled · silent screening",
+      "musicDisabled": "Score disabled / silent screening",
       "credit": "Credits",
       "creditTitleEn": "MEDIA CREDITS",
       "creditLoadFailed": "Failed to load credits",
       "retry": "Retry",
-      "creditNote": "Media sourced from the web, demo only. All rights belong to their owners — contact us for removal.",
-      "loaded": "Media loaded"
+      "creditNote": "Demo media belongs to its creators. Contact us to request removal.",
+      "loaded": "Media loaded",
+      "intro": "Opening clip",
+      "music": "Score",
+      "local": "Local import",
+      "introName": "The Secret Life of Walter Mitty"
     },
     "picker": {
-      "label": "Select",
+      "label": "Light table",
       "labelEn": "SELECT FRAMES",
       "count": "{count} / {max}",
       "hint": "Pick {min}-{max} photos for the cut; drag thumbnails to set your own play order",
@@ -302,8 +367,13 @@
       "close": "Close",
       "cancel": "Cancel",
       "confirm": "Confirm {count}",
-      "orderNote": "The film plays in capture-time order · drag thumbnails to customize",
-      "orderNoteCustom": "The film plays in your custom order · re-enable capture-time sort to reset"
+      "orderNote": "The film plays in capture-time order / drag thumbnails to customize",
+      "orderNoteCustom": "The film plays in your custom order / re-enable capture-time sort to reset",
+      "every": "Sample 24",
+      "fill": "Sample 48",
+      "all": "Select all",
+      "reset": "Reset order",
+      "importOrder": "Import order"
     },
     "film": {
       "outroMain": "FIN",
@@ -314,6 +384,41 @@
       "hint": "Drop or pick {min}+ photos, add the opening clip and score, and cut a collection film",
       "pick": "Choose photos",
       "drop": "or drop photos onto this page"
+    },
+    "roll": "Load 20-frame demo reel",
+    "demoHint": "Screen the sample collection",
+    "style": "Frame style",
+    "custom": "Custom studio style",
+    "replay": "Play recording",
+    "theater": "Theater mode",
+    "mute": "Mute monitor",
+    "seek": "Projection timeline",
+    "failed": "Playback failed. Check the opening clip or disable it and retry.",
+    "zoom": "Scroll to inspect screen",
+    "phase": {
+      "standby": "Standby",
+      "calibrating": "Calibrating",
+      "projecting": "Projecting",
+      "recording": "Recording",
+      "finished": "Finished"
+    },
+    "readFailed": "Unable to load photos. Please try again.",
+    "edit": {
+      "label": "EDIT BAY",
+      "pace": "PACE",
+      "quiet": "QUIET",
+      "standard": "STANDARD",
+      "pulse": "PULSE",
+      "transition": "TRANSITION",
+      "cut": "CUT",
+      "dissolve": "DISSOLVE",
+      "flash": "FLASH",
+      "aspect": "DELIVERY FRAME",
+      "wide": "CINEMA WIDE",
+      "square": "SQUARE PORTFOLIO",
+      "portrait": "VERTICAL SOCIAL",
+      "captions": "DATA CAPTIONS",
+      "hint": "Set the rhythm first, then choose a transition and delivery frame. Changes apply to the next preview or export."
     }
   },
   "templates": {
@@ -344,6 +449,10 @@
     "center-logo": {
       "name": "Center Mark",
       "nameEn": "CENTER MARK"
+    },
+    "banner-night": {
+      "name": "Night banner",
+      "nameEn": "NIGHT BANNER"
     }
   },
   "mediaUrl": {
@@ -353,7 +462,7 @@
     "urlLabelEn": "REMOTE URL",
     "placeholderAudio": "https://example.com/music.mp3",
     "placeholderVideo": "https://example.com/intro.mp4",
-    "hint": "https:// direct links only; media is downloaded in your browser and stored locally (IndexedDB) — never uploaded. The host must allow CORS.",
+    "hint": "Use a direct https:// link from a host that allows CORS. Your browser downloads the media from that host and stores it locally in IndexedDB.",
     "import": "Check & import",
     "importing": "Checking & downloading…",
     "cancel": "Cancel",
@@ -362,10 +471,10 @@
     "kindAudio": "audio",
     "kindVideo": "video",
     "error": {
-      "invalidUrl": "Invalid URL — an https:// direct link is required",
+      "invalidUrl": "Enter a valid direct link starting with https://",
       "unreachable": "Cannot reach this URL (network error, or the host disallows cross-origin access / CORS)",
       "timeout": "Connection timed out, please retry",
-      "notFound": "Resource not found (404) — please check the URL",
+      "notFound": "Resource unavailable (404). Check the link.",
       "serverError": "Origin server error (HTTP {status})",
       "badType": "This URL is not {kind} content",
       "tooLarge": "File exceeds the {limit} size limit",
@@ -380,6 +489,7 @@
     "loading": "Loading",
     "error": "Something went wrong",
     "unknown": "Unknown",
-    "notRecorded": "Not recorded"
+    "notRecorded": "Not recorded",
+    "readError": "Unable to load photos. Try again."
   }
 }

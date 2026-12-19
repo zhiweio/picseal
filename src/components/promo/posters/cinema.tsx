@@ -45,9 +45,9 @@ export function CinXhsCover() {
         </ScreenFrame>
       </PhotoSlot>
       <div>
-        <FeatureRow index="01" zh="装片 16–48 张 · 拖拽定顺序" en="LOAD THE REEL" accent={NIKON} zhSize={19} />
-        <FeatureRow index="02" zh="开场片段 · 配乐 · 尼康 Z 特调" en="SCORE & TITLES" accent={NIKON} zhSize={19} />
-        <FeatureRow index="03" zh="所见即所录 · 直出 1080p MP4" en="WYSIWYG EXPORT" accent={NIKON} zhSize={19} />
+        <FeatureRow index="01" zh="装片 16–48 张 / 拖拽定顺序" en="LOAD THE REEL" accent={NIKON} zhSize={19} />
+        <FeatureRow index="02" zh="开场片段 / 配乐 / 尼康 Z 特调" en="SCORE & TITLES" accent={NIKON} zhSize={19} />
+        <FeatureRow index="03" zh="所见即所录 / 直出 1080p MP4" en="WYSIWYG EXPORT" accent={NIKON} zhSize={19} />
       </div>
       <div style={{ height: 24 }} />
       <BottomChrome accent={NIKON} />
@@ -59,7 +59,7 @@ export function CinXhsSteps() {
   const steps: Array<[string, string, string, string]> = [
     ['01', '装片 / LOAD', '拖入或挑选 16–48 张，拖拽缩略图自定义放映顺序', 'nikon-z-8-01'],
     ['02', '配剪 / SCORE', '开场片段与配乐可换可关，红卡片尾自动生成', 'nikon-d850-06'],
-    ['03', '开演 / SCREEN', '放映并录制：1920×1080 · 30fps · MP4 直下', 'nikon-z-8-15']
+    ['03', '开演 / SCREEN', '放映并录制：1920×1080 / 30fps / MP4 直下', 'nikon-z-8-15']
   ]
   return (
     <Frame w={P34.w} h={P34.h} accent={NIKON} backdrop={{ src: '/promo/tex-filmgrain.jpg', opacity: 0.85, grain: false, tint: 'rgba(8, 18, 31, 0.55)' }}>
@@ -88,7 +88,7 @@ export function CinXhsSteps() {
       </PhotoSlot>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', borderTop: '1px solid var(--line)', paddingTop: 12 }}>
         <span style={{ fontSize: 15, fontWeight: 600, letterSpacing: '0.06em' }}>picseal.zhiweio.me</span>
-        <span className="hud-label" style={{ fontSize: 10, color: NIKON }}>片尾红卡 · 尼康红 / NIKON-RED END CARD</span>
+        <span className="hud-label" style={{ fontSize: 10, color: NIKON }}>片尾红卡 / 尼康红 / NIKON-RED END CARD</span>
         <span className="hud-label" style={{ fontSize: 10 }}>github.com/zhiweio/picseal</span>
       </div>
     </Frame>
@@ -113,9 +113,9 @@ export function CinX() {
       }
       sub="16–48 张照片，配开场与配乐，放映并录制——1080p MP4 直出，B 站就绪。"
       features={[
-        ['01', '装片 16–48 张 · 顺序可调', 'LOAD THE REEL'],
-        ['02', '尼康红 HUD · 片尾红卡', 'NIKON-RED END CARD'],
-        ['03', '所见即所录 · MP4 直下', 'WYSIWYG EXPORT']
+        ['01', '装片 16–48 张 / 顺序可调', 'LOAD THE REEL'],
+        ['02', '尼康红 HUD / 片尾红卡', 'NIKON-RED END CARD'],
+        ['03', '所见即所录 / MP4 直下', 'WYSIWYG EXPORT']
       ]}
     >
       <ScreenFrame style={{ width: '88%' }}>
@@ -143,7 +143,7 @@ export function CinDouyin() {
           剪成一部电影
         </h1>
         <p style={{ margin: '20px 0 0', fontSize: 24, lineHeight: 1.7, color: 'var(--muted)', letterSpacing: '0.05em' }}>
-          16–48 张照片 · 开场 + 配乐 · 1080p MP4 直出
+          16–48 张照片 / 开场 + 配乐 / 1080p MP4 直出
         </p>
       </div>
       <PhotoSlot>
@@ -156,8 +156,8 @@ export function CinDouyin() {
         </ScreenFrame>
       </PhotoSlot>
       <div>
-        <FeatureRow index="01" zh="装片 16–48 张 · 顺序可调" en="LOAD THE REEL" accent={NIKON} zhSize={24} density={1.3} />
-        <FeatureRow index="02" zh="所见即所录 · B 站就绪" en="WYSIWYG EXPORT" accent={NIKON} zhSize={24} density={1.3} />
+        <FeatureRow index="01" zh="装片 16–48 张 / 顺序可调" en="LOAD THE REEL" accent={NIKON} zhSize={24} density={1.3} />
+        <FeatureRow index="02" zh="所见即所录 / B 站就绪" en="WYSIWYG EXPORT" accent={NIKON} zhSize={24} density={1.3} />
       </div>
       <div style={{ height: 32 }} />
       <BottomChrome accent={NIKON} density={1.3} />

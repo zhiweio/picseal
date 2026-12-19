@@ -76,7 +76,7 @@ async function main(): Promise<void> {
   await sleep(5000)
 
   // 2. 挑片：自动预选 → 确认
-  mark('pick', '挑选 16–48 张 · 自动按拍摄时间预选', 'Pick 16–48 frames — auto-preselected by capture time')
+  mark('pick', '挑选 16–48 张 / 自动按拍摄时间预选', 'Pick 16–48 frames — auto-preselected by capture time')
   const pickBtn = page.getByRole('button', { name: '挑选照片' })
   await glideTo(page, pickBtn)
   await pickBtn.click()
@@ -87,14 +87,14 @@ async function main(): Promise<void> {
   await sleep(1500)
 
   // 3. 预览放映：boot 仪式 + 片头（白日梦想家）在幕布上开播
-  mark('preview', '预览放映 · 放映机开机仪式', 'Preview — projector boot ceremony')
+  mark('preview', '预览放映 / 放映机开机仪式', 'Preview — projector boot ceremony')
   const previewBtn = page.getByRole('button', { name: '预览放映' })
   await glideTo(page, previewBtn)
   await previewBtn.click()
   // 等进入 busy（停止按钮出现，说明 boot 开始/预渲染完成）
   await page.getByRole('button', { name: '停止' }).waitFor({ state: 'visible', timeout: 60_000 })
   await sleep(6000) // boot 仪式 4.45s + 片头开场
-  mark('intro', '《白日梦想家》开场片段 · 尼康作品集同款', 'The Secret Life of Walter Mitty opening')
+  mark('intro', '《白日梦想家》开场片段 / 尼康作品集同款', 'The Secret Life of Walter Mitty opening')
   await sleep(9000) // 片头继续在幕布上播放
   const stopBtn = page.getByRole('button', { name: '停止' })
   await glideTo(page, stopBtn)
@@ -102,7 +102,7 @@ async function main(): Promise<void> {
   await sleep(1500)
 
   // 4. 生成并下载：真实成片（片头 + 配乐 + 水印帧 + FIN 红卡）
-  mark('export', '生成并下载 · 直出 1080p MP4', 'Render & download — 1080p MP4')
+  mark('export', '生成并下载 / 直出 1080p MP4', 'Render & download — 1080p MP4')
   const downloadPromise = page
     .waitForEvent('download', { timeout: 300_000 })
     .then(async (d) => {

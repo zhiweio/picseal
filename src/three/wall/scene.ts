@@ -2,17 +2,12 @@
  * 影像档案墙场景 —— 交互与动效完整移植 Rhine-Music-Demo 音乐路径（MIT，© LBEILC / RonaldDeng）：
  * 焦点导航（shoulder/laneFocus/columnCamera/rail 四轨弹簧驱动整面墙滑动跟焦）
  * + 波场位移（进场扫描波 / 静止肩 / 涟漪 / 无交互漂移）+ 玻璃揭示（decryption → clarity）
- * + 59° 斜侧长焦取景 + archiveFraming 响应式 + SSAO/Bokeh/SMAA。
- * 卡片几何来自 art/build_photo_case.py 生成的 GLB（三表面分层玻璃壳）。
+ * + 59° 斜侧长焦取景 + archiveFraming 响应式 + 倾斜焦平面与光圈采样。
+ * 卡片几何来自 art/build_photo_case.py 生成的 GLB（五表面分层玻璃壳）。
  */
 import * as THREE from 'three'
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
-import { SSAOPass } from 'three/addons/postprocessing/SSAOPass.js'
-import { BokehPass } from 'three/addons/postprocessing/BokehPass.js'
-import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js'
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
+import { createRhineEnvironment, rackFloor } from './environment'
+import { ArchiveOptics } from './optics'
 import {
   archiveWave,
   bell,
@@ -44,14 +39,28 @@ import {
   RAIL_REST,
   musicArchiveTracksSettled
 } from './camera'
-import { BASE_Y, CARD, INSPECTION_LIFT, PREVIEW_LIFT, loadCaseTemplate, type CaseTemplate } from './card'
+import {
+  BASE_Y,
+  CARD,
+  PRINT,
+  printGeometry,
+  INSPECTION_LIFT,
+  PREVIEW_LIFT,
+  loadCaseTemplate,
+  type CaseTemplate
+} from './card'
 import { CardAppearance } from './glass'
 import { SelectionLighting } from './lighting'
 import { configurePhotoGlass, createHeroPrintMaterial, createPrintMaterial } from './materials'
 import { CoverAtlas, ATLAS_PAGE_CAPACITY } from './atlas'
-import { DecryptionController, type DecryptionFrame } from './decryption'
+import { DecryptionController } from './decryption'
 import { archiveFraming, musicArchiveOffset, swipeDirection, viewportLayout } from './viewport'
 import { ThemeTransition } from './theme-transition'
+
+export interface WallProof {
+  url: string
+  photoRect: import('@/core/render').RenderedGeometry['photoRect']
+}
 
 export interface WallItem {
   id: string
@@ -61,23 +70,23 @@ export interface WallItem {
   date?: string
 }
 
-/** HUD 投影器：模型空间点 → 容器 CSS 像素 */
-export type HudProjector = (x: number, y: number, z: number) => { x: number; y: number } | null
-
 export interface WallSceneOptions {
   container: HTMLElement
   items: WallItem[]
+  getProof?: (itemIndex: number) => WallProof | undefined
   reducedMotion: boolean
   theme: 'night' | 'day'
   quality: 'high' | 'performance'
   /** 检视卡可见性（进入 placing / 离开 returning 时触发） */
   onSelect: (index: number | null) => void
   /** 浏览焦点变化（元数据预取用，不驱动 DOM 卡显隐） */
-  onSelection?: (index: number) => void
+  onSelection?: (index: number, lane: number, row: number) => void
+  onSealed?: (index: number) => void
+  onSealError?: (index: number) => void
+  onUnavailable?: () => void
   /** 悬停卡变化（null = 离开；桌面端用于提前预取详情卡元数据） */
   onHover?: (index: number | null) => void
-  /** 解密扫描 HUD 每帧驱动（仅在活跃相位调用） */
-  onDecryption?: (frame: DecryptionFrame, project: HudProjector) => void
+  onClear?: () => void
 }
 
 const POOL_LANES = 9
@@ -106,6 +115,7 @@ interface OutgoingCopy {
   cell: Cell
   lift: Spring
   returnY: number | null
+  manualYaw: number
   clarity: number
 }
 
@@ -117,9 +127,7 @@ export class ArchiveWallScene {
   /** WebGL 不可用时为 false：场景为空壳，所有方法安全 no-op */
   readonly usable: boolean = true
   private renderer!: THREE.WebGLRenderer
-  private composer: EffectComposer | null = null
-  private bokeh: BokehPass | null = null
-  private ao: SSAOPass | null = null
+  private optics!: ArchiveOptics
   private scene = new THREE.Scene()
   private camera = new THREE.PerspectiveCamera(34, 16 / 9, 5, 300)
   private cameraAim = new THREE.Vector3()
@@ -127,9 +135,7 @@ export class ArchiveWallScene {
   private musicPlacement = new MusicPlacementMotion()
   private musicPresentation = new MusicPresentation()
   private decryption = new DecryptionController()
-  /** 扫描 HUD 是否仍在显示；转回 waiting 时补发一帧收场，供消费者清场 */
-  private hudLive = false
-  private clock = new THREE.Clock()
+  private clock = new THREE.Timer()
   private opts: WallSceneOptions
   private disposed = false
   private loaded = false
@@ -153,6 +159,7 @@ export class ArchiveWallScene {
   private modelPrint: THREE.Mesh | null = null
   private heroTexture: THREE.Texture | null = null
   private heroItem: number | null = null
+  private heroSource = ''
   private outgoing: OutgoingCopy[] = []
 
   private selectedCell: Cell = { lane: LANE_CENTER, row: Math.round(ROW_CENTER), item: 0 }
@@ -204,19 +211,26 @@ export class ArchiveWallScene {
   private coarsePointer = false
 
   private frame = 0
-  private lastFrameAt = 0
-  private watchdog: number | null = null
+  private visibilityObserver?: IntersectionObserver
+  private readonly lifetime = new AbortController()
+  private readonly upgraded = new Set<number>()
+  private atlasDirty = false
   private resizeObserver: ResizeObserver | null = null
   private listeners: Array<[EventTarget, string, EventListenerOrEventListenerObject]> = []
-  private themeWarmth = { value: 1 }
   private hemi!: THREE.HemisphereLight
   private key!: THREE.DirectionalLight
+  private environment!: THREE.WebGLRenderTarget
+  private grid!: ReturnType<typeof rackFloor>
+  private readonly seal = { texture: { value: null as THREE.Texture | null }, mix: { value: 0 } }
+  private sealStart = -1
+  private sealGeneration = 0
   private floor!: THREE.Mesh
   private readonly dummy = new THREE.Object3D()
   private readonly tmpV = new THREE.Vector3()
   private cellField = new Float32Array(0)
   private cellSlope = new Float32Array(0)
   private wheelAccum = 0
+  private wheelTime = 0
 
   constructor(opts: WallSceneOptions) {
     this.opts = opts
@@ -224,7 +238,7 @@ export class ArchiveWallScene {
     let renderer: THREE.WebGLRenderer
     try {
       renderer = new THREE.WebGLRenderer({
-        antialias: opts.quality === 'performance',
+        antialias: false,
         alpha: false,
         powerPreference: 'high-performance'
       })
@@ -236,17 +250,16 @@ export class ArchiveWallScene {
     }
     this.renderer = renderer
     this.renderer.shadowMap.enabled = true
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    this.renderer.shadowMap.type = THREE.PCFShadowMap
     this.renderer.shadowMap.autoUpdate = false
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping
-    this.renderer.toneMappingExposure = 1.05
-    this.renderer.transmissionResolutionScale = opts.quality === 'performance' ? 0.5 : 1
+    this.renderer.toneMapping = THREE.NoToneMapping
+    this.renderer.transmissionResolutionScale = 1
     this.renderer.domElement.style.display = 'block'
     this.renderer.domElement.style.position = 'absolute'
     this.renderer.domElement.style.inset = '0'
     this.renderer.domElement.style.width = '100%'
     this.renderer.domElement.style.height = '100%'
-    this.renderer.domElement.style.touchAction = 'none'
+    this.renderer.domElement.style.touchAction = 'pan-y'
     opts.container.appendChild(this.renderer.domElement)
 
     this.scene.background = new THREE.Color('#eae5e1')
@@ -260,16 +273,13 @@ export class ArchiveWallScene {
       Math.cos(ARCHIVE_YAW) * Math.cos(ARCHIVE_ELEVATION)
     )
     this.camera.position.copy(ARRAY_AIM).addScaledVector(initialDirection, ARCHIVE_DISTANCE)
-    this.camera.fov = THREE.MathUtils.radToDeg(
-      2 * Math.atan(ARCHIVE_SPAN / (2 * ARCHIVE_DISTANCE))
-    )
+    this.camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(ARCHIVE_SPAN / (2 * ARCHIVE_DISTANCE)))
     this.camera.lookAt(ARRAY_AIM)
     this.cameraAim.copy(ARRAY_AIM)
 
     // IBL：transmission 玻璃没有环境贴图就是死玻璃
-    const pmrem = new THREE.PMREMGenerator(this.renderer)
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
-    pmrem.dispose()
+    this.environment = createRhineEnvironment(this.renderer)
+    this.scene.environment = this.environment.texture
 
     this.itemUrls = opts.items.map((i) => i.url)
     this.atlas = new CoverAtlas(this.renderer.capabilities.maxTextureSize, opts.items.length)
@@ -294,22 +304,22 @@ export class ArchiveWallScene {
     this.key.shadow.camera.near = 0.1
     this.key.shadow.camera.far = 60
     this.key.shadow.normalBias = 0.035
+    this.key.shadow.bias = -0.00015
     this.key.shadow.radius = 4
     this.scene.add(this.key)
     const fill = new THREE.DirectionalLight('#ffffff', 0.6)
     fill.position.set(7, 8, -10)
     this.scene.add(fill)
 
-    this.floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(300, 300),
-      new THREE.MeshStandardMaterial({ color: '#d8c9b9', roughness: 0.95 })
-    )
+    this.grid = rackFloor(LANE_SPACING, ROW_SPACING, POOL_LANES)
+    this.floor = new THREE.Mesh(new THREE.PlaneGeometry(300, 300), this.grid.material)
     this.floor.rotation.x = -Math.PI / 2
     this.floor.position.y = FLOOR_Y
     this.floor.receiveShadow = true
     this.scene.add(this.floor)
 
-    if (opts.quality === 'high') this.buildComposer()
+    this.optics = new ArchiveOptics(this.renderer, opts.quality === 'high')
+    this.key.shadow.intensity = 0.49
 
     this.coarsePointer = window.matchMedia('(pointer: coarse)').matches
     this.bind(opts.container)
@@ -322,7 +332,10 @@ export class ArchiveWallScene {
   private async init(): Promise<void> {
     try {
       this.caseTemplate = await loadCaseTemplate()
-      if (this.disposed) return
+      if (this.disposed) {
+        this.caseTemplate.dispose()
+        return
+      }
       this.buildWall()
       this.loaded = true
       this.setTheme(this.opts.theme)
@@ -336,14 +349,17 @@ export class ArchiveWallScene {
       this.rail = spring(RAIL_REST - this.cellPosition(this.selectedCell).z)
       this.model!.position.copy(this.cellPosition(this.selectedCell))
       this.loadHeroTexture(centerCell.item)
-      this.opts.onSelection?.(centerCell.item)
+      this.opts.onSelection?.(centerCell.item, centerCell.lane, centerCell.row)
       this.pendingPulse = { ...centerCell }
       this.targetReveal = 1
       this.musicPresentation.request('archive')
-      this.lastInteraction = this.clock.elapsedTime
+      this.lastInteraction = this.clock.getElapsed()
       this.start()
     } catch (error) {
-      console.error('[picseal] 照片墙初始化失败', error)
+      if (this.disposed) return
+      console.warn('[picseal] 照片墙初始化失败', error)
+      this.dispose()
+      this.opts.onUnavailable?.()
     }
   }
 
@@ -354,9 +370,8 @@ export class ArchiveWallScene {
     for (const part of this.caseTemplate!.parts) {
       const material = new THREE.MeshPhysicalMaterial()
       configurePhotoGlass(part.surface, material)
-      material.onBeforeCompile = (shader) => this.selectionLighting.shade(shader, part.surface)
-      material.customProgramCacheKey = () => `photo-guided-glass-${part.surface}`
       const inst = new THREE.InstancedMesh(part.geometry, material, count)
+      inst.userData.photoShell = true
       inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
       inst.castShadow = part.surface === 'Optical_Diffuser'
       inst.receiveShadow = true
@@ -367,7 +382,7 @@ export class ArchiveWallScene {
       // 选中卡调色板（high 档）：prepare() 为实体卡克隆出带揭示着色器的独立材质
       const high = new THREE.MeshPhysicalMaterial()
       configurePhotoGlass(part.surface, high)
-      this.appearance.register(part.surface, high)
+      this.appearance.register(part.surface, high, material)
     }
 
     // 印刷面：按图集页分组实例化
@@ -376,15 +391,13 @@ export class ArchiveWallScene {
       const page = Math.min(this.atlas.pageCount - 1, Math.floor(cell.item / ATLAS_PAGE_CAPACITY))
       pageCells[page]!.push(i)
     })
-    const printGeoProto = new THREE.PlaneGeometry(3.72, 2.88)
-    printGeoProto.translate(0.103, CARD.centerY, CARD.depth / 2 + 0.012)
+    const printGeoProto = printGeometry()
     this.coverPages = pageCells.map((cells, page) => {
       const geo = printGeoProto.clone()
       const tiles = new Float32Array(cells.length * 4)
       geo.setAttribute('coverTile', new THREE.InstancedBufferAttribute(tiles, 4))
-      const material = createPrintMaterial(
-        this.atlas.textureOf(page)!,
-        (shader) => this.selectionLighting.shadePrint(shader)
+      const material = createPrintMaterial(this.atlas.textureOf(page)!, (shader) =>
+        this.selectionLighting.shadePrint(shader)
       )
       const mesh = new THREE.InstancedMesh(geo, material, Math.max(1, cells.length))
       mesh.frustumCulled = false
@@ -402,62 +415,46 @@ export class ArchiveWallScene {
     this.appearance.apply(this.model, 0)
     this.modelPrint = this.model.children.find((c) => c.userData.print) as THREE.Mesh
     ;(this.modelPrint.material as THREE.Material).dispose()
-    this.modelPrint.material = createHeroPrintMaterial(
-      placeholderTexture(),
-      (shader) => this.selectionLighting.shadePrint(shader)
+    this.heroTexture = emptyMount()
+    this.modelPrint.material = createHeroPrintMaterial(this.heroTexture, this.seal, (shader) =>
+      this.selectionLighting.shadePrint(shader)
     )
     this.model.visible = false
     this.model.position.copy(this.cellPosition(this.selectedCell))
     this.scene.add(this.model)
   }
 
-  private buildComposer(): void {
-    const composer = new EffectComposer(this.renderer)
-    composer.addPass(new RenderPass(this.scene, this.camera))
-    const ao = new SSAOPass(this.scene, this.camera, 1, 1)
-    ao.kernelRadius = 0.38
-    ao.minDistance = 0.001
-    ao.maxDistance = 0.09
-    composer.addPass(ao)
-    const bokeh = new BokehPass(this.scene, this.camera, { focus: 60, aperture: 0.0003, maxblur: 0.011 })
-    composer.addPass(bokeh)
-    composer.addPass(new SMAAPass())
-    composer.addPass(new OutputPass())
-    this.composer = composer
-    this.bokeh = bokeh
-    this.ao = ao
-    // SSAO 假设不透明实体：薄透射壳只要柔和的接触提示，最暗钳到 0.78 而非纯黑
-    const copy = ao.copyMaterial
-    if (copy.fragmentShader.includes('gl_FragColor = opacity * texel;')) {
-      copy.fragmentShader = copy.fragmentShader.replace(
-        'gl_FragColor = opacity * texel;',
-        'gl_FragColor = vec4(mix(vec3(1.0), texel.rgb, 0.22), texel.a);'
-      )
-      copy.needsUpdate = true
-      ao.kernelRadius = 0.18
-      ao.maxDistance = 0.035
-    }
-    this.key.shadow.intensity = 0.32
-  }
-
   /* ── 图集填充 ── */
 
   private async fillAtlas(): Promise<void> {
-    for (let i = 0; i < this.itemUrls.length; i += 1) {
-      if (this.disposed) return
-      try {
-        const res = await fetch(this.itemUrls[i]!)
-        const bmp = await createImageBitmap(await res.blob())
-        if (this.disposed) {
-          bmp.close()
-          return
-        }
-        this.atlas.set(i, bmp)
-        bmp.close()
-        this.syncCoverTiles()
-      } catch {
-        /* 单张失败留空瓦片（透明） */
+    // Resolve the visible shoulder first. The same photo may occupy multiple rack cells.
+    const distance = (cell: Cell) => Math.hypot((cell.lane - LANE_CENTER) * 4, cell.row - ROW_CENTER)
+    const slots = new Set([...this.cells].sort((a, b) => distance(a) - distance(b)).map((c) => c.item))
+    const queue = slots.values()
+    const load = async () => {
+      for (const index of queue) {
+        if (this.disposed) return
+        if (!this.upgraded.has(index)) await this.loadTile(index, this.itemUrls[index]!, false)
       }
+    }
+    await Promise.all(Array.from({ length: 4 }, load))
+  }
+
+  private async loadTile(index: number, url: string, sealed: boolean): Promise<void> {
+    try {
+      const response = await fetch(url, { signal: this.lifetime.signal })
+      if (!response.ok || this.disposed) return
+      const bitmap = await createImageBitmap(await response.blob())
+      try {
+        if (this.disposed || (!sealed && this.upgraded.has(index))) return
+        this.atlas.set(index, bitmap)
+        if (sealed) this.upgraded.add(index)
+        this.atlasDirty = true
+      } finally {
+        bitmap.close()
+      }
+    } catch {
+      // An unavailable original leaves a transparent mount. Preserve any previous tile.
     }
   }
 
@@ -480,30 +477,16 @@ export class ArchiveWallScene {
   /** 水印实渲完成后原位重绘图集瓦片（产品自我演示） */
   upgradeItem(itemIndex: number, url: string): void {
     if (this.disposed) return
-    this.itemUrls[itemIndex] = url
-    void (async () => {
-      try {
-        const res = await fetch(url)
-        const bmp = await createImageBitmap(await res.blob())
-        if (this.disposed) {
-          bmp.close()
-          return
-        }
-        this.atlas.set(itemIndex, bmp)
-        bmp.close()
-        this.syncCoverTiles()
-      } catch {
-        /* 升级失败保留原图 */
-      }
-    })()
+    void this.loadTile(itemIndex, url, true)
+    if (this.opts.getProof && this.heroItem === itemIndex) this.loadHeroTexture(itemIndex)
   }
 
   /* ── 主题 ── */
 
   setTheme(theme: 'night' | 'day', animate = false): void {
     if (!this.usable) return
+    this.opts.theme = theme
     const targets = new ThemeTransition()
-    targets.number(this.themeWarmth, 'value', theme === 'day' ? 1 : 0)
     const background = theme === 'night' ? '#07111f' : '#eae5e1'
     targets.color(this.scene.background as THREE.Color, background)
     targets.color((this.scene.fog as THREE.Fog).color, background)
@@ -511,15 +494,15 @@ export class ArchiveWallScene {
       (this.floor.material as THREE.MeshStandardMaterial).color,
       theme === 'night' ? '#0b1828' : '#d8c9b9'
     )
-    targets.number(this.renderer, 'toneMappingExposure', theme === 'night' ? 1.08 : 1.05)
-    targets.number(this.scene, 'environmentIntensity', theme === 'night' ? 0.68 : 0.48)
+    targets.number(this.optics.night, 'value', theme === 'night' ? 1 : 0)
+    targets.number(this.scene, 'environmentIntensity', theme === 'night' ? 0.72 : 0.58)
     targets.color(this.key.color, theme === 'night' ? '#e5f0ff' : '#fff7ed')
-    targets.number(this.key, 'intensity', theme === 'night' ? 1.7 : 1.4)
+    targets.number(this.key, 'intensity', theme === 'night' ? 1.45 : 1.35)
     targets.color(this.hemi.color, theme === 'night' ? '#e2eeff' : '#fffaf5')
     targets.color(this.hemi.groundColor, theme === 'night' ? '#56708c' : '#b4a18c')
-    targets.number(this.hemi, 'intensity', theme === 'night' ? 0.9 : 0.65)
+    targets.number(this.hemi, 'intensity', theme === 'night' ? 0.78 : 0.68)
     this.appearance.setTheme(theme, targets)
-    this.selectionLighting.setTheme(theme, this.key, targets)
+    this.selectionLighting.setTheme(theme, targets)
     this.themeTransition = animate && !this.opts.reducedMotion && this.loaded ? targets : null
     if (!this.themeTransition) targets.finish()
   }
@@ -532,7 +515,11 @@ export class ArchiveWallScene {
 
   beatPulse(strength = 1): void {
     if (this.disposed || this.opts.reducedMotion) return
-    this.pulses.push({ lane: this.selectedCell.lane, row: this.selectedCell.row, time: this.clock.elapsedTime })
+    this.pulses.push({
+      lane: this.selectedCell.lane,
+      row: this.selectedCell.row,
+      time: this.clock.getElapsed()
+    })
     this.pulses = this.pulses.slice(-6)
     this.lift.velocity += 0.5 * strength
   }
@@ -540,11 +527,9 @@ export class ArchiveWallScene {
   /* ── 选择与导航 ── */
 
   private cellPosition(cell: Cell): THREE.Vector3 {
-    return this.tmpV.set(
-      (cell.lane - LANE_CENTER) * LANE_SPACING,
-      BASE_Y,
-      (cell.row - ROW_CENTER) * ROW_SPACING
-    ).clone()
+    return this.tmpV
+      .set((cell.lane - LANE_CENTER) * LANE_SPACING, BASE_Y, (cell.row - ROW_CENTER) * ROW_SPACING)
+      .clone()
   }
 
   private cellAt(lane: number, row: number): Cell | null {
@@ -557,15 +542,15 @@ export class ArchiveWallScene {
       window.clearTimeout(this.pendingOpen)
       this.pendingOpen = null
     }
+    if (mode !== 'detail') this.clearSeal()
     this.musicPresentation.request(mode)
-    if (mode === 'detail')
-      this.decryption.enter(this.scanBlend > 0.9 && this.decryption.clarity > 0.999)
+    if (mode === 'detail') this.decryption.enter(this.scanBlend > 0.9 && this.decryption.clarity > 0.999)
     else this.decryption.leave()
     if (mode === 'hidden') this.decryption.select()
     if (mode !== 'archive') this.pendingPulse = null
     if (mode === 'detail') this.opts.onSelect(this.selectedItem)
     else if (mode === 'archive') this.opts.onSelect(null)
-    if (mode === 'detail' || mode === 'archive') this.lastInteraction = this.clock.elapsedTime
+    if (mode === 'detail' || mode === 'archive') this.lastInteraction = this.clock.getElapsed()
   }
 
   /** 检视态直接跳选（detail→detail 9 速快切：轨道移动，不重放 placement） */
@@ -583,45 +568,58 @@ export class ArchiveWallScene {
     if (this.musicPresentation.holdsDetail) this.setMode('archive')
   }
 
-  /**
-   * 盖章归档：玻璃揭示完成后，把选中卡的印刷面替换为真实水印成品
-   * （banner 横幅预览，与墙面实演同源）。仍在检视且未换卡时生效。
-   */
+  private clearSeal() {
+    this.sealGeneration++
+    this.seal.texture.value?.dispose()
+    this.seal.texture.value = null
+    this.seal.mix.value = 0
+    this.sealStart = -1
+  }
+
+  focusLane(lane: number) {
+    if (!this.loaded || this.musicPresentation.placed) return
+    const cell = this.cellAt(lane, this.selectedCell.row)
+    if (cell) this.select(cell.item, cell)
+  }
+
+  /** 仅在检视同一张照片时显影，切换会使未完成的加载失效。 */
   presentSeal(itemIndex: number, url: string): void {
     if (this.disposed || !this.loaded) return
     if (this.selectedItem !== itemIndex || !this.musicPresentation.placed) return
+    const generation = ++this.sealGeneration
     void new THREE.TextureLoader()
       .loadAsync(url)
       .then((t) => {
-        if (this.disposed || this.selectedItem !== itemIndex || !this.musicPresentation.placed) {
+        if (
+          this.disposed ||
+          generation !== this.sealGeneration ||
+          this.selectedItem !== itemIndex ||
+          !this.musicPresentation.placed
+        ) {
           t.dispose()
           return
         }
-        const fitted = this.fitPrintTexture(t)
-        this.heroTexture?.dispose()
-        this.heroTexture = fitted
-        const material = this.modelPrint?.material as THREE.MeshLambertMaterial | undefined
-        if (material) {
-          material.map = fitted
-          material.needsUpdate = true
-        }
+        this.seal.texture.value?.dispose()
+        this.seal.texture.value = this.fitPrintTexture(t)
+        this.sealStart = performance.now()
+        if (!this.opts.reducedMotion) this.lift.velocity -= 0.16
       })
       .catch(() => {
-        /* 盖章失败保留原图 */
+        if (!this.disposed && generation === this.sealGeneration) this.opts.onSealError?.(itemIndex)
       })
   }
 
   select(itemIndex: number, cell: Cell): void {
     if (!this.loaded) return
     if (!this.musicPresentation.placed) this.musicNavigationLift = false
-    this.lastInteraction = this.clock.elapsedTime
+    this.lastInteraction = this.clock.getElapsed()
     const changed = !sameCell(cell, this.selectedCell)
     if (changed) this.musicPresentation.selectionChanged()
     if (changed && this.model && this.lift.value > 0.0001) {
       // 抬起中的旧卡克隆为返回副本：带着当前 lift/旋转/清晰度回到槽位
       const group = this.model.clone(true)
-      this.appearance.prepare(group)
-      this.appearance.apply(group, ease(this.lift.value / 0.4))
+      this.appearance.prepare(group, this.appearance.halfPrint.clone())
+      this.appearance.apply(group, this.detail)
       this.appearance.setClarity(group, this.decryption.clarity)
       const print = group.children.find((c) => c.userData.print) as THREE.Mesh | undefined
       if (print) this.snapshotPrint(print)
@@ -630,12 +628,14 @@ export class ArchiveWallScene {
         group,
         cell: { ...this.selectedCell },
         lift: { ...this.lift },
-        returnY: group.rotation.y !== 0 ? group.position.y : null,
+        returnY: this.rotation !== 0 ? group.position.y : null,
+        manualYaw: this.rotation,
         clarity: this.decryption.clarity
       })
       this.lift.value = 0
       this.lift.velocity = 0
     }
+    if (changed) this.clearSeal()
     this.selectedCell = cell
     this.selectedItem = cell.item
     if (changed) {
@@ -643,14 +643,14 @@ export class ArchiveWallScene {
       this.rotation = 0
       this.targetRotation = 0
       this.returnY = null
-      this.opts.onSelection?.(cell.item)
+      this.opts.onSelection?.(cell.item, cell.lane, cell.row)
     }
     // 选回一张正在返回途中的卡：接管其状态，不重播
     const returning = this.outgoing.findIndex((o) => sameCell(o.cell, cell))
     if (returning >= 0) {
       const o = this.outgoing[returning]!
       this.lift = { ...o.lift }
-      this.rotation = o.group.rotation.y
+      this.rotation = o.manualYaw
       this.returnY = o.returnY
       this.decryption.select(o.clarity)
       this.scene.remove(o.group)
@@ -669,47 +669,64 @@ export class ArchiveWallScene {
 
   /** 方向键 / 滑动 / 滚轮导航：邻格步进（边界钳制） */
   navigate(axis: 'lane' | 'row', direction: 1 | -1): void {
-    if (!this.loaded || this.reveal < 0.8) return
+    if (!this.loaded) return
     const lane = axis === 'lane' ? this.selectedCell.lane + direction : this.selectedCell.lane
     const row = axis === 'row' ? this.selectedCell.row + direction : this.selectedCell.row
     const next = this.cellAt(lane, row)
     if (!next || sameCell(next, this.selectedCell)) return
-    this.lastInteraction = this.clock.elapsedTime
+    this.lastInteraction = this.clock.getElapsed()
     if (this.musicPresentation.placed) this.switchAlbum(next.item, next)
     else this.select(next.item, next)
   }
 
+  private setHeroTexture(texture: THREE.Texture) {
+    this.heroTexture?.dispose()
+    this.heroTexture = texture
+    const material = this.modelPrint!.material as THREE.MeshLambertMaterial
+    material.map = texture
+  }
+
   private loadHeroTexture(itemIndex: number): void {
-    if (this.heroItem === itemIndex) return
+    // Personal archives persist only small proxies. In a live session we can
+    // reuse the untouched photo area of the worker's banner before sealing it.
+    const proof = this.opts.getProof?.(itemIndex)
+    const url = proof?.url ?? this.itemUrls[itemIndex] ?? ''
+    if (this.heroItem === itemIndex && this.heroSource === url) return
+    if (this.heroItem !== itemIndex) {
+      const preview = this.upgraded.has(itemIndex) ? undefined : this.atlas.previewOf(itemIndex)
+      this.setHeroTexture(preview ?? emptyMount())
+    }
     this.heroItem = itemIndex
-    const url = this.itemUrls[itemIndex] ?? ''
+    this.heroSource = url
     void new THREE.TextureLoader()
       .loadAsync(url)
       .then((t) => {
-        if (this.disposed || this.heroItem !== itemIndex) {
+        if (this.disposed || this.heroItem !== itemIndex || this.heroSource !== url) {
           t.dispose()
           return
         }
-        const fitted = this.fitPrintTexture(t)
-        this.heroTexture?.dispose()
-        this.heroTexture = fitted
-        const material = this.modelPrint?.material as THREE.MeshLambertMaterial | undefined
-        if (material) {
-          material.map = fitted
-          material.needsUpdate = true
-        }
+        this.setHeroTexture(this.fitPrintTexture(t, proof?.photoRect))
       })
       .catch(() => {
-        /* 高清加载失败沿用图集 */
+        if (
+          this.disposed ||
+          this.heroItem !== itemIndex ||
+          this.heroSource !== url ||
+          !(this.heroTexture instanceof THREE.DataTexture)
+        )
+          return
+        const fallback = this.atlas.previewOf(itemIndex)
+        if (fallback) this.setHeroTexture(fallback)
       })
   }
 
   /** contain 装裱：任意比例的照片/水印成品居中放入装裱窗，余量透明露出玻璃 */
-  private fitPrintTexture(t: THREE.Texture): THREE.Texture {
+  private fitPrintTexture(t: THREE.Texture, crop?: WallProof['photoRect']): THREE.Texture {
     const image = t.image as ImageBitmap | HTMLImageElement | HTMLCanvasElement | undefined
     if (!image || !image.width || !image.height) return t
-    const ar = image.width / image.height
-    const windowRatio = 3.72 / 2.88
+    const { x, y, w, h } = crop ?? { x: 0, y: 0, w: image.width, h: image.height }
+    const ar = w / h
+    const windowRatio = PRINT.width / PRINT.height
     const canvas = document.createElement('canvas')
     canvas.width = 1440
     canvas.height = Math.round(1440 / windowRatio)
@@ -719,51 +736,33 @@ export class ArchiveWallScene {
     if (ar > windowRatio) dh = dw / ar
     else dw = dh * ar
     try {
-      ctx.drawImage(image as CanvasImageSource, (canvas.width - dw) / 2, (canvas.height - dh) / 2, dw, dh)
+      ctx.drawImage(image, x, y, w, h, (canvas.width - dw) / 2, (canvas.height - dh) / 2, dw, dh)
     } catch {
       /* 绘制失败返回原纹理（接受轻微拉伸） */
       return t
     }
     const out = new THREE.CanvasTexture(canvas)
+    out.userData.printHalf = new THREE.Vector2(
+      (dw * PRINT.width) / (2 * canvas.width),
+      (dh * PRINT.height) / (2 * canvas.height)
+    )
     out.colorSpace = THREE.SRGBColorSpace
     out.anisotropy = this.renderer.capabilities.getMaxAnisotropy()
     t.dispose()
     return out
   }
 
-  /** 返回副本的印刷面快照：当前装裱结果定格为 canvas，交换所有权不闪断 */
+  /** The return copy owns its texture but shares the immutable transparent image. */
   private snapshotPrint(print: THREE.Mesh): void {
     const source = print.material as THREE.MeshLambertMaterial
-    const image = source.map?.image as ImageBitmap | HTMLImageElement | HTMLCanvasElement | undefined
-    if (!image) {
-      print.material = new THREE.MeshBasicMaterial({ color: '#efeae2', toneMapped: false })
-      return
-    }
-    // 印刷窗 3.72 × 2.88，contain 装裱与 fitPrintTexture 同观感
-    const canvas = document.createElement('canvas')
-    canvas.width = 720
-    canvas.height = Math.round(720 / (3.72 / 2.88))
-    const ctx = canvas.getContext('2d')!
-    ctx.fillStyle = '#efeae2'
-    ctx.fillRect(0, 0, canvas.width, canvas.height)
-    try {
-      const ar = (image.width || 1) / (image.height || 1)
-      const wr = 3.72 / 2.88
-      let dw = canvas.width
-      let dh = canvas.height
-      if (ar > wr) dh = dw / ar
-      else dw = dh * ar
-      ctx.drawImage(image as CanvasImageSource, (canvas.width - dw) / 2, (canvas.height - dh) / 2, dw, dh)
-    } catch {
-      /* 绘制失败则留底色 */
-    }
-    const map = new THREE.CanvasTexture(canvas)
-    map.colorSpace = THREE.SRGBColorSpace
-    print.material = new THREE.MeshBasicMaterial({ map, toneMapped: false })
+    const current = this.seal.mix.value > 0.5 ? this.seal.texture.value : source.map
+    const map = current?.clone() ?? null
+    print.visible = print.visible && !!map
+    print.material = new THREE.MeshBasicMaterial({ map, alphaTest: 0.05, toneMapped: false })
   }
 
   private emitPulse(cell: Cell): void {
-    this.pulses.push({ ...cell, time: this.clock.elapsedTime })
+    this.pulses.push({ ...cell, time: this.clock.getElapsed() })
     this.pulses = this.pulses.slice(-6)
   }
 
@@ -774,17 +773,20 @@ export class ArchiveWallScene {
   private scheduleOpen(cell: Cell): void {
     if (this.pendingOpen !== null) window.clearTimeout(this.pendingOpen)
     const target = { ...cell }
-    this.pendingOpen = window.setTimeout(() => {
-      this.pendingOpen = null
-      if (
-        !this.disposed &&
-        this.loaded &&
-        !this.musicPresentation.placed &&
-        this.musicPresentation.phase !== 'hidden' &&
-        sameCell(this.selectedCell, target)
-      )
-        this.setMode('detail')
-    }, 350)
+    this.pendingOpen = window.setTimeout(
+      () => {
+        this.pendingOpen = null
+        if (
+          !this.disposed &&
+          this.loaded &&
+          !this.musicPresentation.placed &&
+          this.musicPresentation.phase !== 'hidden' &&
+          sameCell(this.selectedCell, target)
+        )
+          this.setMode('detail')
+      },
+      this.opts.reducedMotion ? 0 : 350
+    )
   }
 
   /* ── 交互 ── */
@@ -814,6 +816,7 @@ export class ArchiveWallScene {
       if (e.pointerType === 'mouse' && e.button !== 0) return
       pointers.add(e.pointerId)
       if (pointers.size > 1) {
+        this.targetRotation = 0
         cancelled = true
         dragging = false
         return
@@ -852,7 +855,7 @@ export class ArchiveWallScene {
         return
       }
       if (e.pointerType !== 'mouse') return
-      if (this.reveal < 0.8 || this.detail > 0.2 || !this.loaded) {
+      if (this.detail > 0.2 || !this.loaded) {
         this.hoveredCell = null
         this.pointerAmpTarget = 0
         canvas.style.cursor = 'default'
@@ -877,19 +880,17 @@ export class ArchiveWallScene {
       pointers.delete(e.pointerId)
       if (e.pointerId !== activePointer) return
       activePointer = null
-      const wasDragging = dragging
+      this.targetRotation = 0
       dragging = false
       if (cancelled) return
-      if (e.pointerType !== 'mouse' && this.detail < 0.2 && this.reveal >= 0.8 && this.loaded) {
+      if (e.pointerType !== 'mouse' && this.detail < 0.2 && this.loaded) {
         const swipe = swipeDirection(e.clientX - startX, e.clientY - startY, performance.now() - started)
         if (swipe) {
           this.navigate(swipe.axis, swipe.direction)
           return
         }
       }
-      if (Math.hypot(e.clientX - startX, e.clientY - startY) > 6 || this.reveal < 0.8 || !this.loaded)
-        return
-      if (wasDragging) return
+      if (Math.hypot(e.clientX - startX, e.clientY - startY) > 6 || !this.loaded) return
       const rect = canvas.getBoundingClientRect()
       this.cursor.set(
         ((e.clientX - rect.left) / rect.width) * 2 - 1,
@@ -920,6 +921,7 @@ export class ArchiveWallScene {
       pointers.delete(e.pointerId)
       if (e.pointerId === activePointer) {
         activePointer = null
+        this.targetRotation = 0
         cancelled = true
         dragging = false
       }
@@ -942,30 +944,55 @@ export class ArchiveWallScene {
       canvas,
       'wheel',
       (e) => {
+        if (e.ctrlKey || window.scrollY > 0 || !this.loaded) return
+        const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY
+        if (
+          !this.musicPresentation.placed &&
+          ((this.selectedCell.lane === 8 && delta > 0) || (this.selectedCell.lane === 0 && delta < 0))
+        )
+          return
         e.preventDefault()
-        if (!this.musicPresentation.placed && (this.detail > 0.2 || this.reveal < 0.8)) return
+        if (!this.musicPresentation.placed && this.detail > 0.2) return
         if (this.musicPresentation.placed) {
           this.setMode('archive')
           return
         }
-        this.wheelAccum += e.deltaY * 0.004
-        if (Math.abs(this.wheelAccum) >= 1) {
+        // One mouse detent, or an equivalent trackpad gesture. Discard the
+        // tail of an older gesture when the direction changes.
+        const unit = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? innerHeight : 1
+        if (e.timeStamp - this.wheelTime > 180 || this.wheelAccum * delta < 0) this.wheelAccum = 0
+        this.wheelTime = e.timeStamp
+        this.wheelAccum += delta * unit
+        if (Math.abs(this.wheelAccum) >= 92) {
           this.navigate('lane', this.wheelAccum > 0 ? 1 : -1)
           this.wheelAccum = 0
         }
-        this.lastInteraction = this.clock.elapsedTime
+        this.lastInteraction = this.clock.getElapsed()
       },
       { passive: false }
     )
 
     on<KeyboardEvent>(window, 'keydown', (e) => {
       const target = e.target as HTMLElement | null
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable))
+      if (
+        e.defaultPrevented ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.altKey ||
+        window.scrollY > innerHeight * 0.5 ||
+        document.querySelector('dialog[open], [role=dialog][aria-modal=true]')
+      )
         return
-      if (e.key === 'Escape') {
-        if (this.musicPresentation.holdsDetail) this.setMode('archive')
+      if (e.key === 'Escape' && this.musicPresentation.holdsDetail) {
+        this.setMode('archive')
         return
       }
+      if (target?.closest('button,a,[role=dialog]')) return
+      if (
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+      )
+        return
       if (e.key === 'Enter' && !this.musicPresentation.placed && this.loaded) {
         this.setMode('detail')
         return
@@ -997,7 +1024,7 @@ export class ArchiveWallScene {
 
   private raycastCell(): Cell | null {
     this.raycaster.setFromCamera(this.cursor, this.camera)
-    // 整卡命中：印刷窗 + 三表面玻璃壳都算（点边框/书脊也能选中，不只是照片区域）
+    // 整卡命中：印刷窗 + 五表面玻璃壳都算（点边框/书脊也能选中，不只是照片区域）
     const targets: THREE.Object3D[] = this.coverPages.map((p) => p.mesh)
     targets.push(...this.shellInstances)
     if (this.model?.visible) targets.push(this.model!)
@@ -1007,8 +1034,7 @@ export class ArchiveWallScene {
       return this.selectedCell
     const local = hit.instanceId ?? null
     if (local === null) return null
-    if (this.shellInstances.includes(hit.object as THREE.InstancedMesh))
-      return this.cells[local] ?? null
+    if (this.shellInstances.includes(hit.object as THREE.InstancedMesh)) return this.cells[local] ?? null
     const page = this.coverPages.findIndex((p) => p.mesh === hit.object)
     if (page < 0) return null
     return this.cells[this.coverPages[page]!.cells[local]!] ?? null
@@ -1020,11 +1046,15 @@ export class ArchiveWallScene {
     if (this.disposed) return
     cancelAnimationFrame(this.frame)
     this.frame = requestAnimationFrame(this.animate)
-    this.lastFrameAt = performance.now()
+    if (this.atlasDirty) {
+      this.syncCoverTiles()
+      this.atlasDirty = false
+    }
+    this.clock.update()
     const dt = Math.min(this.clock.getDelta(), 0.05)
-    const time = this.clock.elapsedTime
+    const time = this.clock.getElapsed()
     this.update(dt, time)
-    if (this.composer) this.composer.render()
+    if (this.model) this.optics.render(this.renderer, this.scene, this.camera, this.model, this.detail)
     else this.renderer.render(this.scene, this.camera)
   }
 
@@ -1032,11 +1062,22 @@ export class ArchiveWallScene {
     if (!this.loaded) return
     const reduced = this.opts.reducedMotion
     const items = this.opts.items
-    if (this.themeTransition && this.themeTransition.update(time)) this.themeTransition = null
+    if (this.themeTransition && this.themeTransition.update(performance.now() / 1000))
+      this.themeTransition = null
 
+    if (this.sealStart >= 0) {
+      const t = reduced ? 1 : Math.min(1, (performance.now() - this.sealStart) / 420)
+      this.seal.mix.value = t * t * (3 - 2 * t)
+      if (t === 1) {
+        this.sealStart = -1
+        this.opts.onSealed?.(this.selectedItem)
+      }
+    }
     const previewLift = PREVIEW_LIFT
     const blend = 1 - Math.exp(-dt * (reduced ? 35 : 2.8))
-    this.reveal = THREE.MathUtils.lerp(this.reveal, this.targetReveal, blend)
+    this.reveal = reduced
+      ? this.targetReveal
+      : THREE.MathUtils.lerp(this.reveal, this.targetReveal, blend)
     const inspecting = this.targetDetail !== 0 && this.musicPresentation.placed
     const aligningSelection = this.musicNavigationLift && this.returnY !== null
     this.rotation = reduced
@@ -1054,18 +1095,27 @@ export class ArchiveWallScene {
       1
     )
     this.scanTime += dt
-    this.scanBlend *= Math.exp(-dt * 3)
+    this.scanBlend = reduced ? 0 : this.scanBlend * Math.exp(-dt * 3)
 
     const chosen = this.cellPosition(this.selectedCell)
     const selectedRow = this.selectedCell.row
     const selectedLane = this.selectedCell.lane
     const navigationLift = this.musicNavigationLift
     const detailNavigation = navigationLift && this.musicPresentation.placed
-    damp(this.shoulder, selectedRow, reduced ? 35 : detailNavigation ? MUSIC_ALBUM_SWITCH_RATE : 5, dt)
-    damp(this.laneFocus, selectedLane, reduced ? 35 : detailNavigation ? MUSIC_ALBUM_SWITCH_RATE : 4, dt)
-    damp(this.columnCamera, chosen.x, reduced ? 35 : detailNavigation ? MUSIC_ALBUM_SWITCH_RATE : 3.7, dt)
-    damp(this.rail, RAIL_REST - chosen.z, reduced ? 35 : detailNavigation ? MUSIC_ALBUM_SWITCH_RATE : 3.7, dt)
+    if (reduced) {
+      this.shoulder = spring(selectedRow)
+      this.laneFocus = spring(selectedLane)
+      this.columnCamera = spring(chosen.x)
+      this.rail = spring(RAIL_REST - chosen.z)
+    } else {
+      const speed = detailNavigation ? MUSIC_ALBUM_SWITCH_RATE : 6.8
+      damp(this.shoulder, selectedRow, speed, dt)
+      damp(this.laneFocus, selectedLane, speed, dt)
+      damp(this.columnCamera, chosen.x, speed, dt)
+      damp(this.rail, RAIL_REST - chosen.z, speed, dt)
+    }
     const trackX = this.columnCamera.value
+    this.grid.origin.value.set(trackX, -this.rail.value)
 
     this.pulses = this.pulses.filter((p) => time - p.time < 3.2)
     const aligningCopy = this.outgoing.some((o) => o.returnY !== null)
@@ -1096,12 +1146,14 @@ export class ArchiveWallScene {
       : this.pointerAmpTarget * (1 - this.detail) * (this.reveal > 0.8 ? 1 : 0)
     damp(this.pointerAmp, pointerAmpTarget, 4, dt)
 
+    const boot = reduced ? 1 : Math.min(1, time / 1.4)
     const pointerWaveAmp = this.pointerAmp.value
     const field = (row: number, lane: number): number => {
       let height =
         archiveWave(row, lane, this.scanTime) * this.scanBlend +
         idleWave(row, lane, time) * this.idleGain
       if (!reduced) {
+        if (boot < 1) height += 0.52 * bell(boot * 1.6 - 0.25 - row / 72 - lane / 28, 0.103) * (1 - boot)
         let ripple = 0
         for (const p of this.pulses) {
           const distance = Math.hypot(row - p.row, (lane - p.lane) * 2.2)
@@ -1125,16 +1177,25 @@ export class ArchiveWallScene {
     }
 
     const selectedBase = chosen.y + field(selectedRow, selectedLane)
+    const turn = (lift: number) => ease((lift - 3.22) / 0.72) * (1 - presentationProgress)
+    const displayYaw = -THREE.MathUtils.degToRad(36) + this.appearance.view.x * 0.19
+    const displayPitch = -THREE.MathUtils.degToRad(8) + this.appearance.view.y * 0.145
     if (this.returnY !== null && this.rotation !== 0) {
       // 旋转过的卡保持高度先转正，对齐完成后才开始下落
       this.lift.value = this.returnY - selectedBase
       this.lift.velocity = 0
     } else {
       this.returnY = null
-      if (navigationLift) {
+      if (reduced) {
+        this.lift = spring(this.targetDetail ? INSPECTION_LIFT : previewLift * this.targetReveal)
+      } else if (this.seal.texture.value && presentationProgress === 1 && this.targetDetail) {
+        // The placement spline must release its velocity before the stamp hits the stop.
+        damp(this.lift, INSPECTION_LIFT, 8, dt)
+      } else if (navigationLift) {
         // 换卡持有独立 spring：新卡自槽位升起而前任返回，Esc 打断也保持实际高度
         const aligningNeighbor = this.outgoing.some(
-          (o) => o.returnY !== null && o.cell.lane === selectedLane && Math.abs(o.cell.row - selectedRow) < 5
+          (o) =>
+            o.returnY !== null && o.cell.lane === selectedLane && Math.abs(o.cell.row - selectedRow) < 5
         )
         const liftTarget = this.musicPresentation.placed
           ? !reduced && aligningNeighbor
@@ -1142,7 +1203,7 @@ export class ArchiveWallScene {
             : INSPECTION_LIFT
           : previewLift * this.targetReveal
         if (reduced) this.lift = spring(liftTarget)
-        else damp(this.lift, liftTarget, detailNavigation ? MUSIC_ALBUM_SWITCH_RATE : 4.2, dt)
+        else damp(this.lift, liftTarget, detailNavigation ? MUSIC_ALBUM_SWITCH_RATE : 6.4, dt)
       } else if (presentationProgress > 0 || !this.musicPlacement.settled || this.targetDetail) {
         // 同一进度同时驱动下方 yaw/elevation/zoom/pan；浏览保留独立 lift spring 承接涟漪
         const restingLift = previewLift * this.targetReveal
@@ -1155,46 +1216,61 @@ export class ArchiveWallScene {
           this.musicPresentation.placed
             ? INSPECTION_LIFT
             : this.outgoing.some(
-                  (o) => o.returnY !== null && o.cell.lane === selectedLane && Math.abs(o.cell.row - selectedRow) < 5
+                  (o) =>
+                    o.returnY !== null &&
+                    o.cell.lane === selectedLane &&
+                    Math.abs(o.cell.row - selectedRow) < 5
                 )
               ? 0
               : previewLift * this.targetReveal,
-          reduced ? 35 : 4.2,
+          reduced ? 35 : 6.4,
           dt
         )
       }
     }
     this.detail = presentationProgress
 
-    this.decryption.update(dt, this.detail > 0.78 && this.lift.value > 3.3, reduced)
+    this.decryption.update(this.clock.getDelta(), this.detail > 0.78 && this.lift.value > 3.3, reduced)
     const model = this.model!
-    this.appearance.apply(model, ease(this.lift.value / 0.4))
+    this.appearance.apply(model, presentationProgress)
+    if (reduced) this.appearance.view.set(0, 0)
+    else this.appearance.view.lerp(this.pointer, 1 - Math.exp(-dt * 6))
+    const before = this.heroTexture?.userData.printHalf
+    const after = this.seal.texture.value?.userData.printHalf
+    if (before) this.appearance.halfPrint.copy(before)
+    if (after) this.appearance.halfPrint.lerp(after, this.seal.mix.value)
     this.appearance.setClarity(model, this.decryption.clarity)
 
-    const entryZ = -28 * (1 - this.reveal)
+    const entryZ = 0
 
     // 返回副本：先转正回槽，再下落归位，最后移除
     for (let i = this.outgoing.length - 1; i >= 0; i--) {
       const o = this.outgoing[i]!
       const p = this.cellPosition(o.cell)
       const baseY = p.y + field(o.cell.row, o.cell.lane)
-      o.group.rotation.y = detailNavigation && reduced ? 0 : returnStep(o.group.rotation.y, dt, reduced)
-      if (detailNavigation && reduced) {
+      o.manualYaw = reduced ? 0 : returnStep(o.manualYaw, dt)
+      if (reduced) {
         o.returnY = null
         o.lift = spring(0)
       } else if (o.returnY !== null) {
         o.lift.value = o.returnY - baseY
         o.lift.velocity = 0
-        if (o.group.rotation.y === 0) o.returnY = null
-      } else damp(o.lift, 0, reduced ? 35 : detailNavigation ? MUSIC_ALBUM_SWITCH_RATE : 4.5, dt)
+        if (o.manualYaw === 0) o.returnY = null
+      } else damp(o.lift, 0, reduced ? 35 : detailNavigation ? MUSIC_ALBUM_SWITCH_RATE : 6.7, dt)
       o.group.position.set(p.x - trackX, baseY + o.lift.value, p.z + entryZ + this.rail.value)
       const quality = ease(o.lift.value / 0.4)
-      this.appearance.apply(o.group, quality)
+      this.appearance.apply(o.group, quality * this.detail)
       o.clarity = reduced ? 0 : o.clarity * Math.exp(-dt * 9)
       this.appearance.setClarity(o.group, o.clarity)
       const { row, lane } = o.cell
-      o.group.rotation.x =
-        (field(row + 0.5, lane) - field(row - 0.5, lane)) * 0.024 * (1 - this.detail) * (1 - quality)
+      const angle = turn(o.lift.value)
+      o.group.rotation.set(
+        (field(row + 0.5, lane) - field(row - 0.5, lane)) * 0.024 * (1 - this.detail) * (1 - quality) +
+          displayPitch * angle,
+        o.manualYaw + displayYaw * angle,
+        0,
+        'YXZ'
+      )
       if (o.lift.value < 0.0001 && Math.abs(o.group.rotation.y) < 0.0001) {
         this.scene.remove(o.group)
         this.appearance.dispose(o.group)
@@ -1229,8 +1305,7 @@ export class ArchiveWallScene {
         this.hoverLifts.delete(index)
     }
     const hoverIndex = hoverActive && this.hoveredCell ? this.cells.indexOf(this.hoveredCell) : -1
-    if (hoverIndex >= 0 && !this.hoverLifts.has(hoverIndex))
-      this.hoverLifts.set(hoverIndex, spring(0))
+    if (hoverIndex >= 0 && !this.hoverLifts.has(hoverIndex)) this.hoverLifts.set(hoverIndex, spring(0))
     for (let i = 0; i < this.cells.length; i++) {
       const cell = this.cells[i]!
       const p = this.cellPosition(cell)
@@ -1268,13 +1343,16 @@ export class ArchiveWallScene {
       selectedBase + this.lift.value,
       chosen.z + entryZ + this.rail.value
     )
+    const angle = turn(this.lift.value)
     model.rotation.set(
       (field(selectedRow + 0.5, selectedLane) - field(selectedRow - 0.5, selectedLane)) *
         0.024 *
         (1 - this.detail) *
-        (1 - ease(this.lift.value / 0.4)),
-      this.rotation,
-      0
+        (1 - ease(this.lift.value / 0.4)) +
+        displayPitch * angle,
+      this.rotation + displayYaw * angle,
+      0,
+      'YXZ'
     )
     model.visible = items.length > 0
     for (const inst of this.shellInstances) inst.visible = items.length > 0
@@ -1297,7 +1375,8 @@ export class ArchiveWallScene {
       Math.sin(inspectionElevation),
       Math.cos(inspectionYaw) * Math.cos(inspectionElevation)
     )
-    const span = THREE.MathUtils.lerp(ARCHIVE_SPAN, DETAIL_SPAN, this.detail)
+    const span =
+      THREE.MathUtils.lerp(ARCHIVE_SPAN, DETAIL_SPAN, this.detail) * (1 + 0.082 * (1 - boot) ** 3)
     const distance = THREE.MathUtils.lerp(ARCHIVE_DISTANCE, DETAIL_DISTANCE, this.detail)
     const width = this.renderer.domElement.clientWidth || 1
     const height = this.renderer.domElement.clientHeight || 1
@@ -1310,16 +1389,16 @@ export class ArchiveWallScene {
     previewShift.addScaledVector(right, offset.x * framing.span * (width / Math.max(1, height)))
     previewShift.addScaledVector(up, offset.y * framing.span)
     const pixelScale = height / framing.span
-    if (framing.portrait) {
-      // 竖屏预览机位固定：跟随 model.position 会抵消 lift/波场/轨道的运动
-      const previewAim = new THREE.Vector3(
-        0,
-        BASE_Y + settlingWave(0, 26.56) + 0.4 + CARD.centerY,
-        RAIL_REST
-      )
-      previewAim.addScaledVector(up, (framing.previewY - 0.5) * (height / pixelScale))
-      cameraAim.copy(previewAim)
-    }
+    // Anchor the camera on the fixed gate, not the travelling extraction carriage.
+    cameraAim.set(0, BASE_Y + settlingWave(0, 26.56) + PREVIEW_LIFT + CARD.centerY, RAIL_REST)
+    cameraAim.addScaledVector(up, (framing.previewY - 0.5) * framing.span)
+    const sidePanel = !framing.portrait && width >= 900
+    const opticalCenter = sidePanel ? 0.58 : 0.5
+    cameraAim.addScaledVector(
+      right,
+      (0.5 - opticalCenter) * (width / pixelScale) -
+        Math.sin(displayYaw) * Math.sin(displayPitch) * CARD.centerY
+    )
     cameraAim.add(previewShift)
     // 检视锚定固定检视槽（不追 model.position：那会先追邻槽再反向）
     const detailAim = new THREE.Vector3(
@@ -1327,7 +1406,7 @@ export class ArchiveWallScene {
       BASE_Y + settlingWave(0, 26.56) + INSPECTION_LIFT + CARD.centerY,
       RAIL_REST
     )
-    const detailX = framing.portrait ? 0.5 : 0.25
+    const detailX = framing.detailX
     detailAim.addScaledVector(right, (0.5 - detailX) * (width / pixelScale))
     detailAim.addScaledVector(up, (framing.detailY - 0.5) * (height / pixelScale))
     cameraAim.lerp(detailAim, this.detail)
@@ -1337,12 +1416,22 @@ export class ArchiveWallScene {
       cameraPosition.x += this.pointer.x * 0.12
       cameraPosition.y -= this.pointer.y * 0.12
     }
-    this.musicCamera.update(this.camera, this.cameraAim, cameraPosition, cameraAim, framing.span, dt, reduced)
+    this.musicCamera.update(
+      this.camera,
+      this.cameraAim,
+      cameraPosition,
+      cameraAim,
+      framing.span,
+      dt,
+      reduced
+    )
     // fov 每帧随推轨变化，投影矩阵必须同步刷新；只靠 resize 快照会把检视卡放大出画（demo 同规则）
     this.camera.updateProjectionMatrix()
     this.camera.updateMatrixWorld()
     const detailTarget = this.musicPresentation.holdsDetail ? 1 : 0
-    const liftTarget = this.musicPresentation.holdsDetail ? INSPECTION_LIFT : previewLift * this.targetReveal
+    const liftTarget = this.musicPresentation.holdsDetail
+      ? INSPECTION_LIFT
+      : previewLift * this.targetReveal
     const tracksSettled = musicArchiveTracksSettled(
       { rail: this.rail, column: this.columnCamera, shoulder: this.shoulder, lane: this.laneFocus },
       { rail: RAIL_REST - chosen.z, column: chosen.x, shoulder: selectedRow, lane: selectedLane }
@@ -1364,44 +1453,16 @@ export class ArchiveWallScene {
     // 雾锚定渲染距离（相机位置阻尼滞后于目标距离变化）
     const renderedDistance = this.camera.position.distanceTo(this.cameraAim)
     const fog = this.scene.fog as THREE.Fog
-    fog.near = renderedDistance + THREE.MathUtils.lerp(5, -1, this.detail)
-    fog.far = renderedDistance + THREE.MathUtils.lerp(25, 15, this.detail)
+    fog.near = renderedDistance + THREE.MathUtils.lerp(1.7, 0.25, this.detail)
+    fog.far = renderedDistance + THREE.MathUtils.lerp(20, 13, this.detail)
 
     this.selectionLighting.update(model, this.camera, dt, this.reveal > 0 && items.length > 0, reduced)
 
-    // Bokeh 每帧跟焦：焦点锚在卡面（几何中心 + 前表面），而非实例原点
-    if (this.bokeh) {
-      const focusPoint = model.position.clone()
-      focusPoint.y += CARD.centerY
-      focusPoint.z += CARD.depth / 2
-      const local = focusPoint.applyMatrix4(this.camera.matrixWorldInverse)
-      const uniforms = (this.bokeh as unknown as { uniforms?: Record<string, { value?: number }> })
-        .uniforms ?? {}
-      if (uniforms.focus) uniforms.focus.value = Math.max(1, -local.z)
-      if (uniforms.aperture)
-        uniforms.aperture.value = THREE.MathUtils.lerp(0.0003, 0.0006, this.detail)
-    }
-
     // 阴影每帧单次更新（waves 持续改写实例矩阵）
-    this.key.shadow.needsUpdate = true
+    this.renderer.shadowMap.needsUpdate = true
 
-    if (this.opts.onDecryption) {
-      const frame = this.decryption.frame
-      const live = frame.phase !== 'waiting'
-      // 检视被提前关闭时解密直接转 waiting：补发这最后一帧，让 HUD 清掉残影
-      if (live || this.hudLive) {
-        this.hudLive = live
-        const canvas = this.renderer.domElement
-        const rect = { w: canvas.clientWidth, h: canvas.clientHeight }
-        model.updateMatrixWorld(true)
-        const project: HudProjector = (x, y, z) => {
-          const v = new THREE.Vector3(x, y, z).applyMatrix4(model.matrixWorld).project(this.camera)
-          if (v.z > 1) return null
-          return { x: ((v.x + 1) / 2) * rect.w, y: ((1 - v.y) / 2) * rect.h }
-        }
-        this.opts.onDecryption(frame, project)
-      }
-    }
+    if (this.musicPresentation.placed && this.decryption.clear && !this.seal.texture.value)
+      this.opts.onClear?.()
   }
 
   /* ── 尺寸与生命周期 ── */
@@ -1413,17 +1474,17 @@ export class ArchiveWallScene {
     const w = parent.clientWidth
     const h = parent.clientHeight
     if (w < 1 || h < 1) return
-    // 长焦管线一致性：小屏按 1920×1080 适配比例同步降低 pixelRatio
-    let ratio =
-      Math.min(window.devicePixelRatio, 1.5) *
-      Math.min(window.innerWidth / 1920, window.innerHeight / 1080)
-    const megapixels = w * ratio * h * ratio
-    const MP_BOUND = 8.3e6
+    // The multisampled colour and depth buffers share one memory budget.
+    let ratio = Math.min(
+      1.65,
+      Math.max(this.opts.quality === 'high' ? 1 : 1.35, window.devicePixelRatio)
+    )
+    const megapixels = w * h * ratio * ratio
+    const MP_BOUND = this.opts.quality === 'high' ? 3.2e6 : 1.85e6
     if (megapixels > MP_BOUND) ratio *= Math.sqrt(MP_BOUND / megapixels)
     this.renderer.setPixelRatio(ratio)
     this.renderer.setSize(w, h)
-    this.composer?.setSize(w, h)
-    this.ao?.setSize(w, h)
+    this.optics.resize(this.renderer.domElement.width, this.renderer.domElement.height)
     this.camera.aspect = w / h
     this.camera.updateProjectionMatrix()
     const layout = viewportLayout(w, h, this.coarsePointer)
@@ -1433,53 +1494,69 @@ export class ArchiveWallScene {
   }
 
   dispose(): void {
-    if (!this.usable) {
-      this.disposed = true
-      return
-    }
+    if (this.disposed) return
     this.disposed = true
     cancelAnimationFrame(this.frame)
     if (this.pendingOpen !== null) window.clearTimeout(this.pendingOpen)
     this.hoverLifts.clear()
-    if (this.watchdog !== null) window.clearInterval(this.watchdog)
+    this.visibilityObserver?.disconnect()
+    this.lifetime.abort()
+    this.clock.dispose()
+    this.key.shadow.dispose()
     this.resizeObserver?.disconnect()
     for (const [target, type, fn] of this.listeners) target.removeEventListener(type, fn)
     this.listeners = []
     const parent = this.renderer.domElement.parentElement
     this.atlas.dispose()
-    for (const { material } of this.coverPages) material.dispose()
     this.heroTexture?.dispose()
-    for (const o of this.outgoing) this.appearance.dispose(o.group)
+    for (const o of this.outgoing) {
+      this.scene.remove(o.group)
+      this.appearance.dispose(o.group)
+    }
     this.caseTemplate?.dispose()
     this.scene.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
-        obj.geometry.dispose()
+        if (obj instanceof THREE.InstancedMesh) {
+          obj.dispose()
+          if (obj.userData.photoShell) return
+        }
+        if (!obj.userData.photoShell) obj.geometry.dispose()
         const material = obj.material
         if (material instanceof THREE.Material) material.dispose()
       }
     })
-    this.composer?.dispose()
+    this.clearSeal()
+    this.appearance.release()
+    this.environment.dispose()
+    this.optics.dispose()
     this.renderer.dispose()
+    this.renderer.forceContextLoss()
     if (parent) parent.removeChild(this.renderer.domElement)
   }
 
   /** 显式启动（init 资源就绪后调用一次） */
   start(): void {
     if (this.frame !== 0) return
-    this.frame = requestAnimationFrame(this.animate)
-    void this.fillAtlas()
-    // rAF 饥饿兜底：标签页被遮挡/节流时以低帧率维持场景推进
-    this.watchdog = window.setInterval(() => {
+    this.clock.connect(document)
+    this.clock.reset()
+    this.visibilityObserver = new IntersectionObserver(([entry]) => {
       if (this.disposed) return
-      if (performance.now() - this.lastFrameAt < 250) return
-      this.animate()
-    }, 1000 / 30)
+      if (!entry?.isIntersecting) {
+        cancelAnimationFrame(this.frame)
+        this.frame = 0
+      } else if (!this.frame) {
+        this.clock.reset()
+        this.frame = requestAnimationFrame(this.animate)
+      }
+    })
+    this.visibilityObserver.observe(this.opts.container)
+    void this.fillAtlas()
   }
 }
 
-/** 1×1 白色占位纹理（印刷面加载前的底） */
-function placeholderTexture(): THREE.Texture {
-  const data = new Uint8Array([255, 255, 255, 255])
+/** 玻璃下的空槽保持透明。 */
+function emptyMount(): THREE.Texture {
+  const data = new Uint8Array(4)
   const texture = new THREE.DataTexture(data, 1, 1)
   texture.colorSpace = THREE.SRGBColorSpace
   texture.needsUpdate = true

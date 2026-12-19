@@ -110,24 +110,24 @@ function main(): void {
   // ── 放映室：装片 → 挑片 → boot+片头 → 真实成片（原声）→ FIN → CTA ──
   const cinemaSegs: Seg[] = [
     { src: session, start: 3.2, end: 9.2, speed: 1.7, zh: '拖入一卷尼康照片', en: 'Drop a roll of Nikon shots' },
-    { src: session, start: 9.2, end: 13.4, speed: 1.4, zh: '挑选 16–48 张 · 自动预选', en: 'Pick 16–48 frames, auto-preselected' },
+    { src: session, start: 9.2, end: 13.4, speed: 1.4, zh: '挑选 16–48 张 / 自动预选', en: 'Pick 16–48 frames, auto-preselected' },
     { src: session, start: 14.5, end: 23.0, speed: 1.0, zh: '放映机开机仪式', en: 'Projector boot ceremony' },
-    { src: session, start: 23.0, end: 30.3, speed: 1.0, zh: '《白日梦想家》开场 · 尼康作品集同款', en: 'Walter Mitty opening — the Nikon-reel ritual' },
-    { src: film, start: 39.5, end: 50.5, speed: 1.0, zh: '整卷水印照片 · 自动配乐', en: 'The whole roll, watermarked & scored' },
+    { src: session, start: 23.0, end: 30.3, speed: 1.0, zh: '《白日梦想家》开场 / 尼康作品集同款', en: 'Walter Mitty opening — the Nikon-reel ritual' },
+    { src: film, start: 39.5, end: 50.5, speed: 1.0, zh: '整卷水印照片 / 自动配乐', en: 'The whole roll, watermarked & scored' },
     { src: film, start: 128.8, end: 134.9, speed: 1.0, zh: '尼康红片尾卡', en: 'Nikon-red END card' },
-    { src: resolve(OUT_DIR, 'cinema-16x9.mp4'), start: 26.6, end: 31.8, speed: 1.0, zh: '完全开源 · 免费', en: 'Free & open source' }
+    { src: resolve(OUT_DIR, 'cinema-16x9.mp4'), start: 26.6, end: 31.8, speed: 1.0, zh: '完全开源 / 免费', en: 'Free & open source' }
   ]
 
   // ── 档案馆：入场 → 巡览 → 解密 → 主题 → 征集 → 入馆 → 重建 ──
   const archiveSegs: Seg[] = [
     { src: archive, start: 2.0, end: 10.0, speed: 2.0, zh: '把你的作品，砌上档案墙', en: 'Hang your work on the wall' },
-    { src: archive, start: 12.0, end: 18.2, speed: 1.3, zh: '滚动巡览 · 玻璃展框阵列', en: 'Browse the glass-case wall' },
-    { src: archive, start: 18.6, end: 27.5, speed: 1.0, zh: '点击单帧 · 毛玻璃解密 · 出处浮现', en: 'Click a frame — decrypt its provenance' },
+    { src: archive, start: 12.0, end: 18.2, speed: 1.3, zh: '滚动巡览 / 玻璃展框阵列', en: 'Browse the glass-case wall' },
+    { src: archive, start: 18.6, end: 27.5, speed: 1.0, zh: '点击单帧 / 毛玻璃解密 / 出处浮现', en: 'Click a frame — decrypt its provenance' },
     { src: archive, start: 36.5, end: 40.5, speed: 1.6, zh: '夜 / 昼双主题', en: 'Night & day themes' },
-    { src: archive, start: 40.5, end: 46.4, speed: 1.2, zh: '档案征集 · 整卷拖入 · 本地解析', en: 'Archive intake — local, folder at once' },
+    { src: archive, start: 40.5, end: 46.4, speed: 1.2, zh: '档案征集 / 整卷拖入 / 本地解析', en: 'Archive intake — local, folder at once' },
     { src: archive, start: 46.4, end: 55.0, speed: 1.6, zh: '120 张，入馆', en: '120 frames — hang the wall' },
-    { src: archive, start: 57.0, end: 66.0, speed: 1.0, zh: '你的档案墙 · 按拍摄时间排布', en: 'Your wall, sorted by capture time' },
-    { src: resolve(OUT_DIR, 'archive-16x9.mp4'), start: 27.0, end: 32.2, speed: 1.0, zh: '完全开源 · 免费', en: 'Free & open source' }
+    { src: archive, start: 57.0, end: 66.0, speed: 1.0, zh: '你的档案墙 / 按拍摄时间排布', en: 'Your wall, sorted by capture time' },
+    { src: resolve(OUT_DIR, 'archive-16x9.mp4'), start: 27.0, end: 32.2, speed: 1.0, zh: '完全开源 / 免费', en: 'Free & open source' }
   ]
 
   assemble('cinema-real-16x9', cinemaSegs)

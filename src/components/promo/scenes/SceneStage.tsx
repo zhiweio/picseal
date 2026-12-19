@@ -79,7 +79,7 @@ export function SceneStage({ aspect, capture, fps = 30, group = 'promo' }: { asp
   // 就绪协议：字体 + 品牌字体 + 全部图片解码完成后置 ready
   useEffect(() => {
     promoJobStart()
-    const book = new FontBook()
+    const book = new FontBook(document.fonts)
     Promise.all([
       document.fonts.ready,
       book.ensureFamily('nikon-z-symbol', false).catch(() => undefined),

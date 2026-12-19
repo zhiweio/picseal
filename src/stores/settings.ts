@@ -108,7 +108,7 @@ export const useSettings = create<SettingsState>()(
         )
         const preset: SavedPreset = {
           id: `u${Date.now().toString(36)}`,
-          name: template.name || '导入预设',
+          name: typeof raw.name==='string'&&raw.name.trim()?raw.name.trim():template.name||'PICSEAL',
           savedAt: Date.now(),
           template
         }
@@ -118,7 +118,7 @@ export const useSettings = create<SettingsState>()(
 
       exportPresetJson: (preset) =>
         JSON.stringify(
-          { app: 'picseal', kind: 'preset', version: 1, template: preset.template },
+          { app: 'picseal', kind: 'preset', version: 1, name:preset.name,template: preset.template },
           null,
           2
         )

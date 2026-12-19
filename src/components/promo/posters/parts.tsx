@@ -197,7 +197,7 @@ export function TopChrome({
           影像档案终端 / {edition}
         </span>
         <span className="hud-label" style={{ fontSize: 10 * density }}>
-          完全开源 · 免费 / OPEN SOURCE · FREE
+          完全开源 / 免费 / OPEN SOURCE / FREE
         </span>
       </div>
     </div>
@@ -326,7 +326,7 @@ export function ScreenFrame({
   children,
   accent = NIKON,
   rec = true,
-  spec = '1920×1080 · MP4',
+  spec = '1920×1080 / MP4',
   style
 }: {
   children: ReactNode
@@ -455,7 +455,7 @@ export function LandscapeBackdropShell({
       </div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', borderTop: '1px solid var(--line)', paddingTop: 12 }}>
         <span style={{ fontSize: 15, fontWeight: 600, letterSpacing: '0.06em' }}>picseal.zhiweio.me</span>
-        <span className="hud-label" style={{ fontSize: 10, color: accent }}>完全开源 · 免费 / OPEN SOURCE · FREE</span>
+        <span className="hud-label" style={{ fontSize: 10, color: accent }}>完全开源 / 免费 / OPEN SOURCE / FREE</span>
         <span className="hud-label" style={{ fontSize: 10 }}>github.com/zhiweio/picseal</span>
       </div>
     </Frame>

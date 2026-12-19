@@ -1,16 +1,19 @@
 /// <reference lib="webworker" />
-import { BUILTIN_TEMPLATES } from '@/core/templates/builtin'
-import type { OutputSettings, PhotoMeta, WatermarkTemplate } from '@/core/types'
-import { ensureResizeKernelReady, flushPicaDraws, FontBook, LogoBook, setResizeKernel } from '@/core/render/canvas-utils'
+import { outputName } from '@/core/output-name'
+import type { PhotoMeta, WatermarkTemplate } from '@/core/types'
+import {
+  ensureResizeKernelReady,
+  flushPicaDraws,
+  FontBook,
+  LogoBook,
+  setResizeKernel
+} from '@/core/render/canvas-utils'
 import { renderPhoto } from '@/core/render'
 import { copyExif, type ImageType } from '@/core/exif/writer'
 import type { WorkerRequest, WorkerResponse } from './protocol'
 
 const fonts = new FontBook()
 const logos = new LogoBook()
-
-/** worker 内置模板兜底：主线程传来的 template 引用已结构化克隆，无需查表；保留常量引入以校验体积 */
-void BUILTIN_TEMPLATES
 
 function post(response: WorkerResponse, transfer: Transferable[] = []): void {
   ;(self as unknown as Worker).postMessage(response, transfer)
@@ -22,10 +25,6 @@ async function decode(file: Blob): Promise<ImageBitmap> {
 
 function canvasToBlob(canvas: OffscreenCanvas, format: string, quality?: number): Promise<Blob> {
   return canvas.convertToBlob({ type: `image/${format}`, quality })
-}
-
-function extOf(format: OutputSettings['format']): string {
-  return format === 'jpeg' ? 'jpg' : format
 }
 
 async function handleThumbnail(id: string, file: File, longEdge: number): Promise<void> {
@@ -67,24 +66,6 @@ async function handlePreview(
   post({ id, ok: true, kind: 'preview', blob, width: canvas.width, height: canvas.height, photoRect })
 }
 
-function outputName(
-  file: File,
-  meta: PhotoMeta,
-  settings: OutputSettings,
-  index: number
-): string {
-  const base = file.name.replace(/\.[^.]+$/, '')
-  const stem =
-    settings.naming === 'original'
-      ? base
-      : settings.naming === 'datetime'
-        ? meta.dateTimeOriginal
-          ? meta.dateTimeOriginal.toISOString().replace(/[-:]/g, '').replace('T', '_').slice(0, 15)
-          : base
-        : String(index + 1).padStart(4, '0')
-  return `${stem}.${extOf(settings.format)}`
-}
-
 async function handleExport(req: Extract<WorkerRequest, { kind: 'export' }>): Promise<void> {
   const { id, file, meta, template, settings } = req
   setResizeKernel(req.resizeKernel ?? 'halving')
@@ -102,7 +83,8 @@ async function handleExport(req: Extract<WorkerRequest, { kind: 'export' }>): Pr
   await flushPicaDraws()
 
   let blob = await canvasToBlob(canvas, settings.format, settings.quality)
-  let filename = outputName(file, meta, settings, req.index)
+  const filename = outputName(file, meta, settings, req.index)
+  let exifFailed = false
 
   if (settings.keepExif) {
     try {
@@ -115,11 +97,11 @@ async function handleExport(req: Extract<WorkerRequest, { kind: 'export' }>): Pr
       )
       blob = new Blob([withExif], { type: blob.type })
     } catch {
-      // EXIF 写入失败不阻断导出：降级为无 EXIF 文件
+      exifFailed = Boolean(meta.make || meta.model || meta.dateTimeOriginal || meta.lens || meta.gps)
     }
   }
 
-  post({ id, ok: true, kind: 'export', blob, filename })
+  post({ id, ok: true, kind: 'export', blob, filename, exifFailed })
 }
 
 self.addEventListener('message', (event: MessageEvent<WorkerRequest>) => {
@@ -131,7 +113,14 @@ self.addEventListener('message', (event: MessageEvent<WorkerRequest>) => {
           await handleThumbnail(req.id, req.file, req.longEdge)
           break
         case 'preview':
-          await handlePreview(req.id, req.file, req.meta, req.template, req.maxLongEdge, req.resizeKernel)
+          await handlePreview(
+            req.id,
+            req.file,
+            req.meta,
+            req.template,
+            req.maxLongEdge,
+            req.resizeKernel
+          )
           break
         case 'export':
           await handleExport(req)

@@ -42,7 +42,16 @@ pnpm sync:media --apply    # 实际上传（远端 ETag == 本地 MD5 自动跳�
 ## 变更工作流（重要）
 
 媒体内容更新**必须换文件名**（既有规则）：样片/字体/logo 换名后重跑 `pnpm sync:media --apply`，
-旧文件可留在桶里（不可变，浏览器与 CDN 都不会主动取）。GLB 已由 art/ 脚本带 `?v=` 哈希。
+旧文件可留在桶里。档案匣在本地使用 `/assets/photo-case.glb?v=<SHA256 前 12 位>`。
+启用媒体域名时，`mediaUrl()` 和同步脚本将该路径映射到独立的
+`assets/photo-case.<SHA256 前 12 位>.glb` 对象。旧版仍能读取原有 GLB。
+可重复传入 `--only` 限定同步范围。参数使用 `public/` 下的本地相对路径。
+
+```sh
+pnpm sync:media --only assets/photo-case.glb --only assets/objective-50-v2.webp
+pnpm sync:media --apply --only assets/photo-case.glb --only assets/objective-50-v2.webp
+```
+
 若确实需要让**同名文件**立即生效（如 logo 修版不想换名），需手动清缓存：
 Dashboard → 域名 zhiweio.me → Caching → Purge（按 URL 清理对应对象），或用带
 Zone Cache Purge 权限的 token 调 `POST /zones/{zone_id}/purge_cache`。

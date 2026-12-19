@@ -7,7 +7,7 @@ import { mediaUrl } from '@/core/media-url'
  * 放映室媒体解析 —— 三级来源：
  * ① 浏览器 IndexedDB 的用户导入（「载入本地素材」，仅存本地）
  * ② 仓库自带的 public/cinema/ 素材（来自网络，仅作演示，侵删；HEAD 探测）
- * ③ CC0 回退：开场跳过、配乐用落地页 bgm.mp3
+ * ③ 本地原创回退：开场跳过、配乐使用 PICSEAL Darkroom Score V2
  * 详见 public/cinema/CREDITS.md。
  */
 
@@ -58,8 +58,8 @@ export interface ResolvedCinemaMedia {
 }
 
 const INTRO_BUNDLED = mediaUrl('/cinema/intro.mp4')
-const MUSIC_BUNDLED = mediaUrl('/cinema/welcome-home.m4a')
-const MUSIC_FALLBACK = mediaUrl('/audio/bgm.mp3')
+const MUSIC_BUNDLED = mediaUrl('/audio/picseal-score-v2.mp3')
+const MUSIC_FALLBACK = MUSIC_BUNDLED
 
 export async function resolveCinemaMedia(): Promise<ResolvedCinemaMedia> {
   const objectUrls: string[] = []

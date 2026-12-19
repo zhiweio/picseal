@@ -69,7 +69,7 @@ async function main(): Promise<void> {
   await sleep(1500)
 
   // 2. 解密检视：点击聚焦帧（居中）
-  mark('decrypt', '点击单帧 · 毛玻璃解密', 'Click a frame — glass decryption')
+  mark('decrypt', '点击单帧 / 毛玻璃解密', 'Click a frame — glass decryption')
   await glide(page, 960, 540)
   await page.mouse.click(960, 540)
   await sleep(6500) // 解密 3.63s + 详情面板呈现
@@ -96,7 +96,7 @@ async function main(): Promise<void> {
   await sleep(1800)
 
   // 5. 档案征集：多选 160 张样片
-  mark('intake', '档案征集 · 整卷拖入 · 本地解析', 'Archive intake — drop a whole folder')
+  mark('intake', '档案征集 / 整卷拖入 / 本地解析', 'Archive intake — drop a whole folder')
   const entry = page.getByRole('button', { name: /个人档案馆/ }).first()
   await glide(page, 1780, 60)
   await entry.click()
@@ -117,7 +117,7 @@ async function main(): Promise<void> {
   // 弹窗自动关闭 + 墙重建（entrance reveal 重放）
   await page.getByRole('button', { name: /个人档案馆/ }).first().waitFor({ state: 'visible', timeout: 180_000 })
   await sleep(6000)
-  mark('rebuilt', '你的档案墙 · 按拍摄时间排布', 'Your wall, sorted by capture time')
+  mark('rebuilt', '你的档案墙 / 按拍摄时间排布', 'Your wall, sorted by capture time')
   await sleep(4000)
   for (let i = 0; i < 2; i++) {
     await page.keyboard.press('ArrowRight')

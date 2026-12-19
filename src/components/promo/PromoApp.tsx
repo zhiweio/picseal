@@ -69,7 +69,7 @@ export function PromoApp({
   return (
     <div style={{ padding: 40, fontFamily: 'var(--font-sans)', color: 'var(--ink)', background: 'var(--page)', minHeight: '100vh' }}>
       <div style={{ fontSize: 22, fontWeight: 700, letterSpacing: '0.2em' }}>PICSEAL PROMO</div>
-      <p className="hud-label" style={{ marginTop: 12 }}>宣传物料内部工具 · ?poster=&lt;id&gt; 海报 / ?scene=promo 宣传片</p>
+      <p className="hud-label" style={{ marginTop: 12 }}>宣传物料内部工具 / ?poster=&lt;id&gt; 海报 / ?scene=promo 宣传片</p>
       <ul style={{ marginTop: 20, lineHeight: 2 }}>
         {POSTERS.map(({ id }) => (
           <li key={id}>

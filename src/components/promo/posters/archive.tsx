@@ -80,9 +80,9 @@ export function ArcXhsCover() {
         </div>
       </PhotoSlot>
       <div>
-        <FeatureRow index="01" zh="全程本地收录 · 不经网络" en="LOCAL INTAKE" zhSize={19} />
-        <FeatureRow index="02" zh="120 张入馆 · 至多 432 格位" en="ADMISSION AT 120" zhSize={19} />
-        <FeatureRow index="03" zh="按拍摄时间排布 · 点击解密" en="SORTED BY EXIF TIME" zhSize={19} />
+        <FeatureRow index="01" zh="全程本地收录 / 不经网络" en="LOCAL INTAKE" zhSize={19} />
+        <FeatureRow index="02" zh="120 张入馆 / 至多 432 格位" en="ADMISSION AT 120" zhSize={19} />
+        <FeatureRow index="03" zh="按拍摄时间排布 / 点击解密" en="SORTED BY EXIF TIME" zhSize={19} />
       </div>
       <div style={{ height: 24 }} />
       <BottomChrome />
@@ -119,9 +119,9 @@ export function ArcXhsIntake() {
             ))}
           </div>
           <div style={{ marginTop: 22, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span className="hud-label">解析中 2 · 还差 2 张</span>
+            <span className="hud-label">解析中 2 / 还差 2 张</span>
             <span style={{ display: 'flex', alignItems: 'center', gap: 10, border: '1px solid var(--line)', padding: '10px 26px', fontSize: 15, fontWeight: 600, color: 'var(--muted)' }}>
-              <StatusDot tone="accent" size={7} /> 入馆 · 待达标
+              <StatusDot tone="accent" size={7} /> 入馆 / 待达标
             </span>
           </div>
         </div>
@@ -160,8 +160,8 @@ export function ArcX() {
       }
       sub="整卷拖进来，本地收录成个人档案馆。120 张入馆，按拍摄时间排布，点击单帧解密查看。"
       features={[
-        ['01', '全程本地 · IndexedDB 收录', 'LOCAL INTAKE'],
-        ['02', '120 张入馆 · 432 格位', 'THE WALL AWAITS'],
+        ['01', '全程本地 / IndexedDB 收录', 'LOCAL INTAKE'],
+        ['02', '120 张入馆 / 432 格位', 'THE WALL AWAITS'],
         ['03', 'PICSEAL // DECRYPT 检视', 'DECRYPT & INSPECT']
       ]}
     />
@@ -180,7 +180,7 @@ export function ArcDouyin() {
           砌上档案墙
         </h1>
         <p style={{ margin: '20px 0 0', fontSize: 24, lineHeight: 1.7, color: 'var(--muted)', letterSpacing: '0.05em' }}>
-          整卷拖进来 · 120 张入馆 · 按拍摄时间上墙
+          整卷拖进来 / 120 张入馆 / 按拍摄时间上墙
         </p>
       </div>
       <PhotoSlot>
@@ -198,7 +198,7 @@ export function ArcDouyin() {
         </div>
       </PhotoSlot>
       <div>
-        <FeatureRow index="01" zh="全程本地收录 · 不经网络" en="LOCAL INTAKE" zhSize={24} density={1.3} />
+        <FeatureRow index="01" zh="全程本地收录 / 不经网络" en="LOCAL INTAKE" zhSize={24} density={1.3} />
         <FeatureRow index="02" zh="档案墙虚位以待" en="THE WALL AWAITS" zhSize={24} density={1.3} />
       </div>
       <div style={{ height: 32 }} />

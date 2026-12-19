@@ -1,20 +1,35 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useTranslations } from 'next-intl'
-import { Volume2, VolumeX, Music4, Upload } from 'lucide-react'
-import { Link } from '@/i18n/navigation'
+import { useLocale, useTranslations } from 'next-intl'
+import {
+  Volume2,
+  VolumeX,
+  Music4,
+  Upload,
+  ChevronUp,
+  ChevronDown,
+  Scan,
+  Crosshair,
+  CalendarDays,
+  X
+} from 'lucide-react'
+import { ThemeToggle, LangToggle } from '@/components/Toggles'
+import { Wordmark } from '@/components/ui/Wordmark'
+import { StatusDot } from '@/components/ui/primitives'
+import { ingest, sampleFile, loadSampleList } from '@/lib/samples'
+import { BlobUrlCache } from '@/lib/preview-cache'
+import { useSettings } from '@/stores/settings'
+import { Link, useRouter } from '@/i18n/navigation'
 import { NikonZMark } from '@/components/ui/NikonZMark'
 import { Tooltip } from '@/components/ui/Tooltip'
-import { ArchiveWallScene, type HudProjector } from '@/three/wall/scene'
+import type { ArchiveWallScene, WallProof } from '@/three/wall/scene'
 import { SurfaceTransition } from '@/three/wall/surface-transition'
 import { DocumentDecryption } from '@/three/wall/document-decryption'
-import { SCAN_CORNERS, SCAN_FROM, SCAN_TO, type DecryptionFrame } from '@/three/wall/decryption'
-import { CARD } from '@/three/wall/card'
 import { BeatEngine, loadUserTrack, saveUserTrack } from '@/three/audio/beat'
 import { RemoteMediaDialog } from '@/components/ui/RemoteMediaDialog'
 import { usePreferences } from '@/stores/preferences'
-import { readPhotoMeta, formatParams, formatDate } from '@/core/exif/reader'
+import { readPhotoMeta, formatShutter, formatDate, formatParams } from '@/core/exif/reader'
 import { BUILTIN_TEMPLATES } from '@/core/templates/builtin'
 import { matchBrand } from '@/core/brands'
 import { sortByCaptureTime } from '@/core/order'
@@ -26,59 +41,11 @@ import type { PhotoMeta } from '@/core/types'
 import { PORTFOLIO_WALL_CAP } from '@/lib/portfolio'
 import { usePortfolio, type PortfolioItem } from '@/stores/portfolio'
 
-/** 内置兜底样片；若 public/samples/manifest.json 存在则优先使用采集样片库 */
-const FALLBACK_SAMPLES = [
-  'sony', 'canon', 'nikon', 'fujifilm', 'leica', 'xiaomi', 'apple',
-  'huawei', 'panasonic', 'olympus', 'ricoh', 'dji', 'insta360'
-] as const
-
 /** 墙面格位上限（9 lanes × 48 rows） */
 const WALL_CAPACITY = 432
 
-/** HUD 扫描线所在的卡面 z（印刷面前沿） */
-const SCAN_Z = CARD.depth / 2 + 0.03
-
 /** 详情卡等待元数据的上限：超时后允许占位内容上屏（弱网/解析失败兜底） */
-const PANEL_META_GRACE_MS = 600
-
-/** 元数据预取去重（进行中）与失败负缓存：404 样片不随 metaMap 更新被反复拉取 */
-const metaInFlight = new Map<string, Promise<PhotoMeta | null>>()
-const metaFailed = new Set<string>()
-
-async function fetchMeta(item: WallItem): Promise<PhotoMeta | null> {
-  if (item.kind === 'portfolio') {
-    if (!item.file) {
-      // 恢复会话无原片句柄，直接进负缓存避免被反复重取
-      metaFailed.add(item.id)
-      return null
-    }
-    try {
-      return await readPhotoMeta(item.file)
-    } catch {
-      metaFailed.add(item.id)
-      return null
-    }
-  }
-  if (metaFailed.has(item.id)) return null
-  let pending = metaInFlight.get(item.id)
-  if (!pending) {
-    pending = (async () => {
-      try {
-        const res = await fetch(item.url)
-        if (!res.ok) throw new Error(String(res.status))
-        return await readPhotoMeta(await res.blob())
-      } catch {
-        metaFailed.add(item.id)
-        return null
-      }
-    })()
-    metaInFlight.set(item.id, pending)
-    void pending.finally(() => metaInFlight.delete(item.id)).catch(() => undefined)
-  }
-  return pending
-}
-
-const SVG_NS = 'http://www.w3.org/2000/svg'
+const PANEL_META_GRACE_MS = 450
 
 interface SampleEntry {
   id: string
@@ -91,35 +58,52 @@ interface WallItem {
   name: string
   url: string
   file?: File
+  meta?: PhotoMeta
   kind: 'sample' | 'portfolio'
 }
 
-async function loadSampleList(): Promise<Array<SampleEntry>> {
-  try {
-    const res = await fetch('/samples/manifest.json', { cache: 'no-cache' })
-    if (res.ok) {
-      const manifest = (await res.json()) as SampleEntry[]
-      if (Array.isArray(manifest) && manifest.length >= 4) return manifest.slice(0, WALL_CAPACITY)
-    }
-  } catch {
-    /* manifest 缺失走兜底 */
-  }
-  return FALLBACK_SAMPLES.map((id) => ({ id, file: `${id}.jpg` }))
-}
-
-/**
- * 落地页 3D 影像档案墙：焦点导航 + 玻璃揭示（Rhine-Music-Demo 完全复刻）。
- * 浏览：点击任意卡 / 滑动 / 方向键整墙跟焦；点击当前卡进入检视特写，
- * 玻璃自上而下磨砂→清澈（解密揭示 + 扫描 HUD + 文字墨条擦除）。
- */
 export function HeroWall() {
   const t = useTranslations()
+  const zh = useLocale() === 'zh'
+  const [Scene, setScene] = useState<typeof ArchiveWallScene>()
+  useEffect(() => {
+    let cancelled = false
+    void import('@/three/wall/scene')
+      .then(({ ArchiveWallScene }) => {
+        if (!cancelled) setScene(() => ArchiveWallScene)
+      })
+      .catch(() => {
+        if (!cancelled) setWebglFailed(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+  const router = useRouter()
+  const [sealed, setSealed] = useState(false)
+  const [unavailable, setUnavailable] = useState<Set<number>>(new Set())
+  const [rack, setRack] = useState({ lane: 4, row: 24 })
+  const [online, setOnline] = useState(false)
+  const [sending, setSending] = useState(false)
+  const [sendError, setSendError] = useState(false)
+  const send = async (entry: WallItem) => {
+    setSending(true)
+    setSendError(false)
+    try {
+      const file = entry.kind === 'sample' ? await sampleFile(entry.name) : entry.file
+      if (!file) throw new Error('Original unavailable')
+      await ingest([file])
+      useSettings.getState().useTemplate('banner')
+      router.push('/studio')
+    } catch {
+      setSending(false)
+      setSendError(true)
+    }
+  }
   const containerRef = useRef<HTMLDivElement>(null)
   const calloutRef = useRef<HTMLDivElement>(null)
-  const hudRef = useRef<SVGSVGElement>(null)
   const transitionRef = useRef<SurfaceTransition | null>(null)
   const docDecryptRef = useRef<DocumentDecryption | null>(null)
-  const hudBeganRef = useRef(false)
   const sceneRef = useRef<ArchiveWallScene | null>(null)
   const engineRef = useRef<BeatEngine | null>(null)
 
@@ -142,8 +126,10 @@ export function HeroWall() {
   const [bgmOpen, setBgmOpen] = useState(false)
   const [webglFailed, setWebglFailed] = useState(false)
 
-  /** 水印成品（itemIndex → blob URL）：实演循环与焦点预取共同填充 */
-  const sealUrlsRef = useRef<Map<number, string>>(new Map())
+  // The atlas retains the small prints. Only keep a few full-resolution proofs for backtracking.
+  const [sealUrls] = useState(
+    () => new BlobUrlCache<WallProof>({ max: 10, getUrl: (proof) => proof.url })
+  )
   /** 当前检视会话是否已盖章（玻璃揭示完成时置位） */
   const sealedRef = useRef(false)
   const selectedRef = useRef<number | null>(null)
@@ -152,14 +138,18 @@ export function HeroWall() {
 
   /* ── 样片清单（仅 manifest，秒级） ── */
   useEffect(() => {
-    let cancelled = false
-    void (async () => {
-      const list = await loadSampleList()
-      if (!cancelled && list.length > 0) setSampleList(list)
-    })()
-    return () => {
-      cancelled = true
-    }
+    const controller = new AbortController()
+    void loadSampleList(controller.signal)
+      .then((list) => {
+        if (controller.signal.aborted) return
+        const samples = list.slice(0, WALL_CAPACITY)
+        // Centre the mountain study with the original four exposure readings.
+        const start = samples.findIndex((item) => item.id === 'fujifilm-x-t5-11')
+        const offset = (Math.max(0, start) - (220 % samples.length) + samples.length) % samples.length
+        setSampleList([...samples.slice(offset), ...samples.slice(0, offset)])
+      })
+      .catch(() => {})
+    return () => controller.abort()
   }, [])
 
   /* ── 档案馆恢复：IndexedDB 缩略图（与样片清单并行；已入馆则晚到后重建墙面） ── */
@@ -175,86 +165,30 @@ export function HeroWall() {
     if (sealedRef.current) return
     const index = selectedRef.current
     if (index === null) return
-    const url = sealUrlsRef.current.get(index)
+    const url = sealUrls.get(String(index))?.url
     if (!url) return
     sealedRef.current = true
     sceneRef.current?.presentSeal(index, url)
-  }, [])
-
-  /* ── 扫描 HUD：onDecryption 每帧以投影器驱动 SVG（无 React 参与） ── */
-  const applyHud = useCallback(
-    (frame: DecryptionFrame, project: HudProjector) => {
-      const svg = hudRef.current
-      if (!svg) return
-      if (frame.phase === 'clear') trySeal()
-      const scanPoint = (k: number) =>
-        project(
-          SCAN_FROM[0] + (SCAN_TO[0] - SCAN_FROM[0]) * k,
-          SCAN_FROM[1] + (SCAN_TO[1] - SCAN_FROM[1]) * k,
-          SCAN_Z
-        )
-    while (svg.firstChild) svg.removeChild(svg.firstChild)
-    svg.style.display =
-      frame.phase === 'clear' || frame.phase === 'waiting' ? 'none' : 'block'
-    for (const [a, b] of frame.intervals) {
-      const from = scanPoint(a)
-      const to = scanPoint(b)
-      if (!from || !to) continue
-      const line = document.createElementNS(SVG_NS, 'line')
-      line.setAttribute('x1', String(from.x))
-      line.setAttribute('y1', String(from.y))
-      line.setAttribute('x2', String(to.x))
-      line.setAttribute('y2', String(to.y))
-      line.setAttribute('class', 'hud-scan-line')
-      svg.append(line)
-    }
-    if (frame.markers > 0) {
-      for (const [x, y] of SCAN_CORNERS) {
-        const p = project(x, y, SCAN_Z)
-        if (!p) continue
-        const path = document.createElementNS(SVG_NS, 'path')
-        path.setAttribute(
-          'd',
-          `M ${p.x - 9} ${p.y - 5} h 9 v 9 M ${p.x + 9} ${p.y + 5} h -9 v -9`
-        )
-        path.setAttribute('class', 'hud-scan-corner')
-        path.style.opacity = String(frame.markers)
-        svg.append(path)
-      }
-    }
-    const mid = scanPoint(0.5)
-    if (mid && frame.point > 0) {
-      const dot = document.createElementNS(SVG_NS, 'circle')
-      dot.setAttribute('cx', String(mid.x))
-      dot.setAttribute('cy', String(mid.y))
-      dot.setAttribute('r', '3')
-      dot.setAttribute('class', 'hud-scan-point')
-      dot.style.opacity = String(frame.point)
-      svg.append(dot)
-    }
-    if (mid && frame.label > 0) {
-      const text = document.createElementNS(SVG_NS, 'text')
-      text.setAttribute('x', String(mid.x + 16))
-      text.setAttribute('y', String(mid.y - 8))
-      text.setAttribute('class', 'hud-scan-label')
-      text.style.opacity = String(frame.label)
-      text.textContent = 'PICSEAL // DECRYPT'
-      svg.append(text)
-    }
-  }, [trySeal])
+  }, [sealUrls])
 
   /* ── 已入馆判定与墙面显示清单：入馆后取作品集缩略图，否则样片。
      档案墙按 EXIF 拍摄时间正序陈列（无时间者按收录序沉底）；入馆提交等
      元数据流水线清零才落版本号，排序时 meta 已就绪。
      依赖刻意收窄：录入中的 items 变化不重建，重新入馆（版本号递增）才生效 ── */
   const admitted = portfolioCommitted > 0
-  const wallKey = admitted ? `portfolio:${portfolioCommitted}` : 'samples'
   const wallItems: WallItem[] = useMemo(() => {
     if (admitted) {
       return sortByCaptureTime(usePortfolio.getState().items)
         .slice(0, PORTFOLIO_WALL_CAP)
         .filter((i): i is PortfolioItem & { thumbUrl: string } => Boolean(i.thumbUrl))
-        .map((i) => ({ id: i.id, name: i.name, url: i.thumbUrl, file: i.file, kind: 'portfolio' }))
+        .map((i) => ({
+          id: i.id,
+          name: i.name,
+          url: i.thumbUrl,
+          file: i.file,
+          meta: i.meta,
+          kind: 'portfolio'
+        }))
     }
     return sampleList.map((e) => ({
       id: e.id,
@@ -283,36 +217,52 @@ export function HeroWall() {
     }
   }, [])
 
-  /* ── 场景构建（按 wallKey 换源重建：样片 ↔ 用户作品，入场揭示随重建重放） ── */
+  /* ── 场景构建（换源重建：样片 ↔ 用户作品，入场揭示随重建重放） ── */
   useEffect(() => {
     const container = containerRef.current
-    if (!container || !hasWall) return
+    if (!container || !hasWall || !Scene) return
     // 旧场景先退场：撤销未消费的盖章成品、释放 WebGL 资源
-    for (const url of sealUrlsRef.current.values()) URL.revokeObjectURL(url)
-    sealUrlsRef.current.clear()
-    sceneRef.current?.dispose()
-    sceneRef.current = null
     setSelected(null)
     selectedRef.current = null
     sealedRef.current = false
     setPanelOpen(false)
+    setOnline(false)
+    setUnavailable(new Set())
     lastReadyRef.current = null
     setMetaMap(new Map())
 
-    const scene = new ArchiveWallScene({
+    const scene = new Scene({
       container,
       items: wallItems.map((w) => ({ id: w.id, url: w.url })),
+      getProof: admitted ? (index) => sealUrls.get(String(index)) : undefined,
       reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-      theme: ((document.documentElement.dataset.theme as 'night' | 'day') ?? 'night'),
-      quality: window.innerWidth < 900 || window.innerWidth * window.devicePixelRatio > 3200 ? 'performance' : 'high',
+      theme: (document.documentElement.dataset.theme as 'night' | 'day') ?? 'night',
+      quality:
+        window.innerWidth < 900 || window.innerWidth * window.devicePixelRatio > 3200
+          ? 'performance'
+          : 'high',
       onSelect: (index) => {
+        setSealed(false)
+        setSendError(false)
         setSelected(index)
         selectedRef.current = index
         if (index !== null) sealedRef.current = false
       },
-      onSelection: (index) => setBrowsed(index),
+      onSelection: (index, lane, row) => {
+        setOnline(true)
+        setRack({ lane, row })
+        setBrowsed(index)
+      },
+      onUnavailable: () => {
+        setWebglFailed(true)
+        setOnline(false)
+      },
+      onSealError: (index) => setUnavailable((prev) => new Set(prev).add(index)),
+      onSealed: (index) => {
+        if (index === selectedRef.current) setSealed(true)
+      },
       onHover: (index) => setHovered(index),
-      onDecryption: applyHud
+      onClear: trySeal
     })
     // WebGL 上下文创建失败（无 GPU/被禁用）时优雅降级为静态 hero，不炸整页
     if (!scene.usable) {
@@ -325,9 +275,10 @@ export function HeroWall() {
 
     return () => {
       scene.dispose()
+      sealUrls.clear()
       if (sceneRef.current === scene) sceneRef.current = null
     }
-  }, [wallKey, hasWall, applyHud]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [wallItems, hasWall, trySeal, Scene, sealUrls, admitted])
 
   /* ── 元数据宽限：自选中起计时，只随 selected 重启（水印循环的高频 metaMap
      更新不得清掉重排定时器，否则慢加载卡的面板永远等不到放行）；
@@ -363,141 +314,84 @@ export function HeroWall() {
 
   /* ── 详情卡文字：面板入场即快速擦除墨条（不等玻璃揭示，文字几乎立即可读） ── */
   useEffect(() => {
-    if (selected === null || !panelOpen) {
+    if (
+      selected === null ||
+      !panelOpen ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
       docDecryptRef.current?.reset(null)
-      hudBeganRef.current = false
       return
     }
     const id = window.setTimeout(() => {
-      hudBeganRef.current = false
       docDecryptRef.current?.reset(calloutRef.current)
       docDecryptRef.current?.begin()
     }, 40)
     return () => window.clearTimeout(id)
   }, [selected, panelOpen])
 
-  /* ── 水印实渲 → 原位升级墙面纹理；顺带缓存 EXIF（详情卡懒加载秒开）。
-     样片走 URL 取图；作品集走会话内原片句柄（恢复会话无原片，保留缩略图纹理） ── */
+  // The live selection can jump ahead of background renders. Share the job per frame
+  // so repeated pointer movement never fills the worker queue with the same original.
+  const requestPrint = useRef<(index: number) => void>(() => {})
   useEffect(() => {
-    if (!hasWall || !sceneRef.current) return
-    let cancelled = false
-    const metas = new Map(metaMap)
-    void (async () => {
-      const pool = getRenderPool()
-      const template = {
-        ...BUILTIN_TEMPLATES[0]!,
-        typography: { ...BUILTIN_TEMPLATES[0]!.typography, scale: 1.35 }
-      }
-      for (const [index, item] of wallItems.entries()) {
-        if (cancelled || !sceneRef.current) return
-        try {
-          let blob: Blob
-          let meta = metas.get(item.id)
-          if (item.kind === 'sample') {
-            const res = await fetch(item.url)
-            blob = await res.blob()
-            meta = await readPhotoMeta(blob)
-          } else if (item.file) {
-            blob = item.file
-            if (!meta) meta = await readPhotoMeta(item.file)
-          } else {
-            continue
-          }
-          if (cancelled) return
-          if (meta && !metas.has(item.id)) {
-            metas.set(item.id, meta)
-            setMetaMap(new Map(metas))
-          }
-          const rendered = await pool.run({
-            kind: 'preview',
-            file: blob instanceof File ? blob : new File([blob], item.name, { type: 'image/jpeg' }),
-            meta: meta ?? ({} as PhotoMeta),
-            template,
-            maxLongEdge: 1024
-          })
-          if (cancelled) return
-          if (rendered.ok && rendered.kind === 'preview') {
-            // 一渲两用：墙面图集升级 + 检视盖章的水印成品缓存
-            const sealUrl = URL.createObjectURL(rendered.blob)
-            sealUrlsRef.current.set(index, sealUrl)
-            sceneRef.current.upgradeItem(index, sealUrl)
-          }
-        } catch {
-          /* 单张失败保留原图 */
-        }
-      }
-    })()
-    return () => {
-      cancelled = true
-    }
-  }, [wallKey, hasWall]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  /* ── 焦点/悬停卡元数据预取（未命中缓存时）：悬停即取，详情卡打开时多半已就绪；
-     404/解析失败的样片进负缓存，不随 metaMap 更新被反复拉取 ── */
-  useEffect(() => {
-    const indices = [...new Set([browsed, hovered].filter((i): i is number => i !== null))]
-    const pending = indices.filter((i) => {
-      const item = wallItems[i]
-      return item && !metaMap.has(item.id) && !metaFailed.has(item.id)
-    })
-    if (pending.length === 0) return
-    let cancelled = false
-    void (async () => {
-      for (const index of pending) {
-        if (cancelled) return
-        const item = wallItems[index]
-        if (!item) continue
-        const meta = await fetchMeta(item)
-        if (!meta || cancelled) continue
-        setMetaMap((prev) => (prev.has(item.id) ? prev : new Map(prev).set(item.id, meta)))
-      }
-    })()
-    return () => {
-      cancelled = true
-    }
-  }, [browsed, hovered, wallKey, hasWall, metaMap]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  /* ── 焦点卡水印成品即时预取（盖章用；实演循环按序渲染太慢，等不到当前卡） ── */
-  useEffect(() => {
-    const index = browsed
-    const item = wallItems[index]
-    if (!item || !sceneRef.current || sealUrlsRef.current.has(index)) return
-    const meta = metaMap.get(item.id)
-    if (!meta) return
-    let cancelled = false
-    void (async () => {
+    const scene = sceneRef.current
+    if (!scene || !hasWall || !online) return
+    const controller = new AbortController()
+    const { signal } = controller
+    const jobs = new Set<number>()
+    const pool = getRenderPool()
+    const render = async (index: number) => {
+      const item = wallItems[index]
+      if (!item || signal.aborted) return
       try {
-        let blob: Blob
-        if (item.kind === 'sample') {
-          const res = await fetch(item.url)
-          blob = await res.blob()
-        } else if (item.file) {
-          blob = item.file
-        } else {
-          return
-        }
-        const pool = getRenderPool()
-        const template = {
-          ...BUILTIN_TEMPLATES[0]!,
-          typography: { ...BUILTIN_TEMPLATES[0]!.typography, scale: 1.35 }
-        }
-        const rendered = await pool.run({
-          kind: 'preview',
-          file: blob instanceof File ? blob : new File([blob], item.name, { type: 'image/jpeg' }),
-          meta,
-          template,
-          maxLongEdge: 1024
+        const file = item.kind === 'sample' ? await sampleFile(item.name, signal) : item.file
+        const meta = item.meta ?? (file ? await readPhotoMeta(file) : undefined)
+        if (signal.aborted) return
+        if (meta) setMetaMap((previous) => new Map(previous).set(item.id, meta))
+        if (!file || !meta) return
+        const result = await pool.run(
+          {
+            kind: 'preview',
+            file,
+            meta,
+            template: BUILTIN_TEMPLATES[0]!,
+            maxLongEdge: 1440
+          },
+          signal
+        )
+        if (signal.aborted) return
+        if (!result.ok || result.kind !== 'preview') throw new Error('Print unavailable')
+        const url = URL.createObjectURL(result.blob)
+        sealUrls.set(String(index), { url, photoRect: result.photoRect })
+        setUnavailable((previous) => {
+          if (!previous.has(index)) return previous
+          const next = new Set(previous)
+          next.delete(index)
+          return next
         })
-        if (!cancelled && rendered.ok && rendered.kind === 'preview')
-          sealUrlsRef.current.set(index, URL.createObjectURL(rendered.blob))
+        scene.upgradeItem(index, url)
       } catch {
-        /* 预取失败该卡不盖章（原图仍在） */
+        if (!signal.aborted) setUnavailable((prev) => new Set(prev).add(index))
       }
-    })()
-    return () => {
-      cancelled = true
     }
-  }, [browsed, wallKey, hasWall, metaMap]) // eslint-disable-line react-hooks/exhaustive-deps
+    requestPrint.current = (index: number) => {
+      if (jobs.has(index) || sealUrls.get(String(index))) return
+      jobs.add(index)
+      void render(index).finally(() => jobs.delete(index))
+    }
+    return () => {
+      controller.abort()
+      requestPrint.current = () => {}
+    }
+  }, [hasWall, wallItems, online, sealUrls])
+
+  useEffect(() => {
+    if (hasWall && online) requestPrint.current(selected ?? browsed)
+  }, [selected, browsed, hasWall, wallItems, online])
+  useEffect(() => {
+    if (hovered === null) return
+    const id = window.setTimeout(() => requestPrint.current(hovered), 120)
+    return () => window.clearTimeout(id)
+  }, [hovered])
 
   /* ── 主题联动：昼夜切换时同步墙面氛围 ── */
   useEffect(() => {
@@ -515,13 +409,13 @@ export function HeroWall() {
   const startMusic = useCallback(async (): Promise<boolean> => {
     if (!engineRef.current) {
       const engine = new BeatEngine({
-        defaultSrc: '/audio/bgm.mp3',
         onBeat: (strength) => sceneRef.current?.beatPulse(strength),
         onLevel: (level) => sceneRef.current?.setMusicLevel(level)
       })
       engineRef.current = engine
       // 用户自备音源优先
       const userTrack = await loadUserTrack().catch(() => null)
+      if (engineRef.current !== engine) return false
       if (userTrack) {
         await engine.setTrack(userTrack)
         setHasUserTrack(true)
@@ -544,10 +438,10 @@ export function HeroWall() {
       setMusicOn(false)
       return
     }
-    const gesture = (): void => {
+    const gesture = (event: Event): void => {
       if (!armed) return
       armed = false
-      void startMusic()
+      if (!(event.target as HTMLElement)?.closest?.('[data-audio]')) void startMusic()
       window.removeEventListener('pointerdown', gesture)
       window.removeEventListener('wheel', gesture)
       window.removeEventListener('keydown', gesture)
@@ -572,7 +466,7 @@ export function HeroWall() {
     if (engineRef.current) {
       await engineRef.current.setTrack(blob)
       if (!engineRef.current.playing) await startMusic()
-    }
+    } else await startMusic()
   }
 
   const selectedItem = selected !== null ? wallItems[selected] : undefined
@@ -589,77 +483,185 @@ export function HeroWall() {
       lastReadyRef.current = { index: selected, entry: selectedItem, meta: selectedMeta }
   }, [selected, selectedItem, selectedMeta])
 
-  const holdReady =
-    selectedItem && !selectedMeta && !metaGraceElapsed ? lastReadyRef.current : null
+  const holdReady = selectedItem && !selectedMeta && !metaGraceElapsed ? lastReadyRef.current : null
   const shownEntry = (selectedMeta ? selectedItem : holdReady?.entry) ?? selectedItem
   const shownMeta = selectedMeta ?? holdReady?.meta
   const shownIndex = selectedMeta ? selected : (holdReady?.index ?? selected)
+  const noPrint = shownIndex !== null && unavailable.has(shownIndex)
   const brand = shownMeta ? matchBrand(shownMeta.make, shownMeta.model) : undefined
+  const activeEntry = wallItems[browsed]
+  const liveMeta = activeEntry ? metaMap.get(activeEntry.id) : undefined
+  const liveMake = liveMeta && (matchBrand(liveMeta.make, liveMeta.model)?.name || liveMeta.make)
+  const cameraName = (liveMeta?.modelPretty || liveMeta?.model || '').toUpperCase()
+  const cameraLabel = [
+    liveMake && !cameraName.includes(liveMake.toUpperCase()) ? liveMake.toUpperCase() : '',
+    cameraName
+  ]
+    .filter(Boolean)
+    .join(' ')
+  const ordinal = String(rack.row * 9 + rack.lane + 1).padStart(3, '0')
+  const fileLabel = shownMeta?.lens || shownEntry?.name
+  const frameTitle = shownMeta?.modelPretty || shownMeta?.model || shownEntry?.name
 
   return (
-    <div ref={containerRef} className="relative h-[86vh] min-h-[540px] w-full overflow-hidden border-b border-line">
+    <div
+      ref={containerRef}
+      data-inspection={selected !== null}
+      className="archive-hero relative isolate h-[100svh] min-h-[490px] w-full overflow-hidden border-b border-line"
+    >
       {/* 3D 画布由场景插入此处（data-layout 由场景按视口三态维护） */}
-      {webglFailed ? (
-        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-gradient-to-b from-[#efece7] to-[#e3ddd4] dark:from-[#241d15] dark:to-[#171209]">
-          <p className="text-[13px] tracking-[3px] text-muted">PICSEAL ARCHIVE</p>
-          <p className="max-w-[420px] px-6 text-center text-[12px] leading-relaxed text-muted">
-            {t('landing.browsableHint')}
-          </p>
-          <Link
-            href="/studio"
-            className="mt-2 flex h-10 items-center bg-ink px-4 text-[11px] font-medium tracking-[1px] text-page"
-          >
-            {t('landing.entry')} ↗
-          </Link>
+      {webglFailed && (
+        <div className="absolute inset-0 z-10 grid place-content-center justify-items-center gap-5 bg-page px-6">
+          {wallItems[0] && (
+            <img
+              src={wallItems[0].url}
+              alt={t('landing.sample')}
+              className="max-h-[45svh] max-w-[75vw] object-contain"
+            />
+          )}
+          <p className="max-w-sm text-center text-xs text-muted">{t('landing.fallback')}</p>
+          <a href="#specimens" className="border border-line px-4 py-2 text-xs">
+            {t('landing.browse')}
+          </a>
         </div>
-      ) : null}
+      )}
 
-      {/* 解密扫描 HUD（跟随后选中卡投影） */}
-      <svg ref={hudRef} className="hud-layer pointer-events-none absolute inset-0 z-10" style={{ display: 'none' }} />
-
+      <div aria-hidden className="hood-fade pointer-events-none absolute inset-0 z-10" />
+      {selected === null && online && (
+        <div className="row-rail boot-hud absolute top-1/2 right-8 z-20 hidden -translate-y-1/2 flex-col items-center gap-2 md:flex">
+          <button
+            aria-label={t('landing.prevRow')}
+            disabled={rack.row === 0}
+            onClick={() => sceneRef.current?.navigate('row', -1)}
+          >
+            <ChevronUp size={13} />
+          </button>
+          <div
+            className="my-1 flex h-[min(34svh,360px)] w-5 flex-col items-end justify-between"
+            aria-hidden
+          >
+            {Array.from({ length: 48 }, (_, i) => (
+              <i
+                key={i}
+                className={
+                  i === rack.row
+                    ? 'relative h-0.5 w-5 bg-accent'
+                    : i % 6 === 0
+                      ? 'h-px w-3 bg-ink/80'
+                      : 'h-px w-1.5 bg-ink/40'
+                }
+              >
+                {i === rack.row && (
+                  <span className="absolute top-1/2 right-[calc(100%+8px)] -translate-y-1/2 text-[11px] font-semibold not-italic tracking-widest text-accent">
+                    R{String(i + 1).padStart(2, '0')}
+                  </span>
+                )}
+              </i>
+            ))}
+          </div>
+          <button
+            aria-label={t('landing.nextRow')}
+            disabled={rack.row === 47}
+            onClick={() => sceneRef.current?.navigate('row', 1)}
+          >
+            <ChevronDown size={13} />
+          </button>
+        </div>
+      )}
       {/* 品牌角标 */}
-      <div className="pointer-events-none absolute left-6 top-6 z-20">
-        <p className="text-[17px] font-bold tracking-[4px]">PICSEAL</p>
-        <p className="hud-label mt-1">
-          {t('brand.tagline')} / {t('brand.taglineEn')}
+      <div className="boot-hud pointer-events-none absolute left-4 top-5 z-20 sm:left-8 sm:top-8">
+        <h1 className="leading-none">
+          <Wordmark className="text-[18px] sm:text-[24px]" />
+        </h1>
+        <p className="hud-label mt-3 text-ink">
+          {t('brand.tagline')}
+          {zh && <span className="hidden sm:inline"> / {t('brand.taglineEn')}</span>}
+        </p>
+        <p className="mt-2 flex items-center gap-2 text-[9px] tracking-[1px] sm:text-[10px] sm:tracking-[1.6px]">
+          <StatusDot state={online ? 'ok' : webglFailed ? 'fail' : 'work'} />
+          {online ? 'ONLINE' : webglFailed ? '2D' : 'INIT'} // LOCAL ENGINE
         </p>
       </div>
-
-      {/* 音乐控制（右上）：默认开启，可关闭；支持载入自备音源 */}
-      <div className="absolute right-6 top-6 z-20 flex items-center gap-2">
-      {/* 个人档案馆入口：作品集批量上传，满门槛入馆换墙（镜像放映室入口形态，accent 暖金） */}
-      <ArchiveEntry onOpen={openArchive} />
-      {/* 放映室入口：尼康 Z 红标，悬浮 tooltip + 红晕 */}
-      <Tooltip label={t('cinema.entryHint')} side="bottom">
+      {selected === null && online && activeEntry && (
+        <section className="rack-caption boot-hud absolute z-20" aria-label={t('landing.sample')}>
+          <div className="rack-caption-title">
+            <div className="flex items-center gap-3">
+              <span className="h-[2px] w-7 bg-accent" />
+              <span className="text-[10px] font-semibold tracking-[.21em] text-accent">
+                {admitted ? 'MY ARCHIVE' : 'SAMPLE ROLL'} / {ordinal}
+              </span>
+            </div>
+            <h2 className="rack-camera" key={activeEntry.id} data-long={cameraLabel.length > 15}>
+              {cameraLabel || t('brand.taglineEn')}
+            </h2>
+            <p className="rack-params" key={'reading' + browsed}>
+              {liveMeta && formatParams(liveMeta)
+                ? formatParams(liveMeta)
+                    .split(' ')
+                    .map((part) => <span key={part}>{part}</span>)
+                : activeEntry.name}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => sceneRef.current?.setMode('detail')}
+            className="rack-inspect"
+          >
+            <Scan size={17} strokeWidth={1.5} />
+            {t('landing.stamp')}
+            {zh && (
+              <span className="text-[10px] font-normal tracking-[.15em] text-muted">/ INSPECT</span>
+            )}
+          </button>
+        </section>
+      )}
+      <div className="wall-controls boot-hud absolute right-4 top-4 z-20 flex items-center gap-1.5 sm:right-8 sm:top-8">
+        <ThemeToggle />
+        <LangToggle />
+        {/* 个人档案馆入口：作品集批量上传，满门槛入馆换墙（镜像放映室入口形态，accent 暖金） */}
+        <ArchiveEntry onOpen={openArchive} />
+        {/* 放映室入口：尼康 Z 红标，悬浮 tooltip + 红晕 */}
+        <Tooltip label={t('cinema.entryHint')} side="bottom">
           <Link
+            aria-label={t('cinema.title')}
             href="/cinema"
             title={t('cinema.entryHint')}
-            className="group flex min-h-[44px] items-center gap-1.5 border border-nikon/50 bg-panel/80 px-2.5 text-[10px] tracking-[1px] text-ink backdrop-blur-sm transition-all hover:border-nikon hover:shadow-[0_0_14px_rgba(224,31,38,0.35)]"
+            className="group flex h-9 items-center gap-1.5 border border-nikon/50 bg-panel/80 px-2.5 text-[11px] tracking-[1px] text-ink transition-all hover:border-nikon"
           >
             <NikonZMark className="text-[13px] transition-transform duration-300 group-hover:rotate-[8deg] group-hover:scale-110" />
-            <span className="hidden text-muted transition-colors group-hover:text-ink sm:inline">
+            <span className="hidden text-ink transition-colors group-hover:text-nikon sm:inline">
               {t('cinema.title')}
             </span>
           </Link>
         </Tooltip>
         <button
           type="button"
+          data-audio
+          aria-pressed={musicOn}
+          aria-label="BGM"
           onClick={() => void startMusic()}
-          className="flex min-h-[44px] items-center gap-1.5 border border-line bg-panel/80 px-2.5 text-[10px] tracking-[1px] text-muted backdrop-blur-sm transition-colors hover:border-ink hover:text-ink"
+          className="flex h-9 items-center gap-1.5 border border-line bg-panel/80 px-2.5 text-[10px] tracking-[1px] text-muted transition-colors hover:border-ink hover:text-ink"
           title={t(hasUserTrack ? 'landing.bgm.sourceUser' : 'landing.bgm.sourceDefault')}
         >
           {musicOn ? <Volume2 size={12} className="text-accent" /> : <VolumeX size={12} />}
-          {musicOn ? 'ON' : 'OFF'}
+          <span className="hidden text-[10px] text-ink lg:inline">BGM</span>
+          <span className="spectrum" data-live={musicOn}>
+            <i />
+            <i />
+            <i />
+            <i />
+          </span>
         </button>
         {/* 更换音源：合并弹窗（本地文件 / https 网络直链，校验失败内联提示） */}
         <button
           type="button"
           onClick={() => setBgmOpen(true)}
-          className="flex min-h-[44px] items-center gap-1.5 border border-line bg-panel/80 px-2.5 text-[10px] tracking-[1px] text-muted backdrop-blur-sm transition-colors hover:border-ink hover:text-ink"
+          className="flex h-9 items-center gap-1.5 border border-line bg-panel/80 px-2.5 text-[10px] tracking-[1px] text-muted transition-colors hover:border-ink hover:text-ink"
+          aria-label={t('landing.bgm.title')}
           title={t('landing.bgm.buttonHint')}
         >
           <Music4 size={12} />
-          <Upload size={10} />
+          <Upload className="hidden sm:block" size={10} />
         </button>
       </div>
 
@@ -668,43 +670,91 @@ export function HeroWall() {
       <div className="wall-detail-anchor pointer-events-none z-20">
         <div ref={calloutRef} className="pointer-events-auto" style={{ visibility: 'hidden' }}>
           {shownEntry && panelOpen ? (
-            <div className="detail-panel border border-line bg-panel p-4" style={{ boxShadow: 'var(--shadow-pop)' }}>
-              <div className="rule-heavy flex items-baseline justify-between pb-2">
-                <span data-doc className="text-[11px] tracking-[2px] text-muted">
-                  FRAME {String((shownIndex ?? 0) + 1).padStart(3, '0')}
+            <div
+              className="detail-panel relative border border-line-strong bg-panel p-4 sm:p-6"
+              role="region"
+              aria-label={t('landing.dossier')}
+            >
+              <div className="dossier-title mb-5 flex items-center gap-2.5">
+                <Crosshair size={15} strokeWidth={1.5} className="text-accent" />
+                <span className="hud-label text-ink">
+                  {zh ? t('landing.dossier') + ' / ' : ''}SPECIMEN DOSSIER
                 </span>
-                <span data-doc className="text-[11px] text-muted">
-                  {brand?.name ?? shownMeta?.make ?? ''}
+                <button
+                  className="ml-auto grid size-7 place-items-center border border-line text-muted hover:text-ink"
+                  onClick={() => sceneRef.current?.exitDetail()}
+                  aria-label={t('common.close')}
+                >
+                  <X size={14} />
+                </button>
+              </div>
+              <div className="rule-heavy flex items-center justify-between pb-3">
+                <span className="hud-label">
+                  FRAME {ordinal} / {brand?.name ?? shownMeta?.make ?? 'RAW'}
+                </span>
+                <span role="status" className="flex items-center gap-1.5 text-[10px] tracking-[1.5px]">
+                  <StatusDot
+                    state={
+                      noPrint ? 'fail' : sealed ? 'ok' : admitted && !shownEntry.file ? 'idle' : 'work'
+                    }
+                  />
+                  {noPrint
+                    ? 'ORIGINAL'
+                    : sealed
+                      ? 'SEALED'
+                      : admitted && !shownEntry.file
+                        ? 'PROXY'
+                        : 'DECRYPTING'}
                 </span>
               </div>
-              {shownMeta?.modelPretty ? (
-                <p data-doc className="mt-2 text-[16px] font-semibold">
-                  {shownMeta.modelPretty}
+              <h2 data-doc className="mt-5 break-words text-[26px] font-semibold tracking-tight">
+                {frameTitle}
+              </h2>
+              {fileLabel !== frameTitle && (
+                <p data-doc className="mt-1 truncate text-xs text-muted" title={fileLabel}>
+                  {fileLabel}
                 </p>
-              ) : null}
-              <p data-doc className="mt-0.5 text-[12px] tabular-nums text-muted">
+              )}
+              <dl className="my-5 grid grid-cols-2 border-l border-t border-line">
                 {[
-                  shownMeta ? formatParams(shownMeta) : undefined,
-                  shownMeta?.dateTimeOriginal
-                    ? formatDate(shownMeta.dateTimeOriginal)
-                    : undefined
-                ]
-                  .filter(Boolean)
-                  .join('  ·  ')}
+                  ['FOCAL', shownMeta?.focalLength ? shownMeta.focalLength + ' mm' : null],
+                  ['APERTURE', shownMeta?.fNumber ? 'f/' + shownMeta.fNumber : null],
+                  ['SHUTTER', shownMeta?.exposureTime ? formatShutter(shownMeta.exposureTime) : null],
+                  ['ISO', shownMeta?.iso]
+                ].map(([label, value]) => (
+                  <div key={label} className="border-b border-r border-line px-3 py-2">
+                    <dt className="hud-label">{label}</dt>
+                    <dd data-doc className="text-[16px] tabular-nums">
+                      {value ?? '–'}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              <p className="hud-label flex items-center gap-2">
+                {shownMeta?.dateTimeOriginal && (
+                  <>
+                    <CalendarDays size={13} />
+                    {formatDate(shownMeta.dateTimeOriginal)}
+                  </>
+                )}
+                {!!shownMeta?.width && !!shownMeta.height && (
+                  <span className="ml-auto">
+                    {shownMeta.width} × {shownMeta.height}
+                  </span>
+                )}
               </p>
-              <div className="mt-3 flex gap-2">
-                <Link
-                  href="/studio"
-                  className="flex h-11 items-center bg-ink px-3 text-[11px] font-medium tracking-[1px] text-page transition-opacity hover:opacity-85"
-                >
-                  {t('landing.entry')} ↗
-                </Link>
+              {noPrint && <p className="mt-2 text-xs text-muted">{t('landing.noSeal')}</p>}
+              {admitted && !shownEntry.file && (
+                <p className="mt-2 text-xs text-muted">{t('landing.noOriginal')}</p>
+              )}
+              {sendError && <span role="alert">{t('common.readError')}</span>}
+              <div className="mt-4 flex gap-2">
                 <button
-                  type="button"
-                  onClick={() => sceneRef.current?.exitDetail()}
-                  className="h-11 border border-line px-3 text-[11px] text-muted transition-colors hover:border-ink hover:text-ink"
+                  disabled={sending || (admitted && !shownEntry.file) || shownIndex !== selected}
+                  className="h-11 flex-1 bg-ink text-xs font-semibold tracking-wider text-page disabled:opacity-50"
+                  onClick={() => void send(shownEntry)}
                 >
-                  {t('common.close')}
+                  {sending ? t('common.loading') : t('landing.send')}
                 </button>
               </div>
             </div>
@@ -712,11 +762,65 @@ export function HeroWall() {
         </div>
       </div>
 
-      {!(selectedItem && panelOpen) ? (
-        <p className="pointer-events-none absolute bottom-[calc(env(safe-area-inset-bottom,0px)+18px)] left-1/2 z-20 -translate-x-1/2 text-center text-[11px] tracking-[2px] text-muted">
-          {t('landing.browsableHint').toUpperCase()}
-        </p>
-      ) : null}
+      {selected === null && (
+        <div className="wall-dock boot-hud absolute inset-x-4 bottom-[max(20px,env(safe-area-inset-bottom))] z-20 grid grid-cols-2 items-end gap-5 sm:inset-x-8 sm:bottom-8 md:grid-cols-[1fr_auto_1fr]">
+          <button
+            type="button"
+            aria-label={t('landing.inspect')}
+            onClick={() => sceneRef.current?.setMode('detail')}
+            disabled={!online}
+            className="rack-telemetry flex flex-col items-start gap-1.5 tabular-nums enabled:hover:text-accent"
+          >
+            <span className="hud-label">
+              RACK [ L{String(rack.lane + 1).padStart(2, '0')} / R{String(rack.row + 1).padStart(2, '0')}{' '}
+              ]
+            </span>
+            <strong className="text-[13px] tracking-[2px]">
+              FRAME {ordinal} <span className="text-muted">/ 432</span>
+            </strong>
+          </button>
+          <div className="col-span-2 row-start-1 text-center md:col-span-1 md:col-start-2">
+            <nav className="rack-selector flex justify-center" aria-label="Rack">
+              {Array.from({ length: 9 }, (_, i) => (
+                <button
+                  key={i}
+                  disabled={!online}
+                  aria-pressed={i === rack.lane}
+                  aria-label={t('landing.rail', { n: i + 1 })}
+                  onClick={() => sceneRef.current?.focusLane(i)}
+                  className="group flex h-10 w-8 sm:w-10 flex-col items-center justify-end gap-1 pb-1 text-[9px] tabular-nums text-muted hover:text-ink aria-pressed:text-accent"
+                >
+                  <span className="h-2 w-px bg-current transition-all group-aria-pressed:h-4 group-aria-pressed:w-[3px]" />
+                  0{i + 1}
+                </button>
+              ))}
+            </nav>
+            <span className="hidden text-[11px] tracking-[1px] text-muted sm:inline">
+              {t('landing.browsableHint')}
+            </span>
+            <span className="text-[11px] tracking-[1px] text-muted sm:hidden">
+              {t('landing.touchHint')}
+            </span>
+          </div>
+          <div className="flex items-center justify-end gap-5">
+            <a className="hud-label hidden hover:text-ink min-[1110px]:block" href="#specimens">
+              01 / {t('landing.browse')}
+            </a>
+            <Link
+              href="/studio"
+              className="rack-studio flex h-12 shrink-0 items-center gap-4 bg-ink px-4 sm:px-5 text-[13px] font-semibold tracking-wider text-page hover:bg-accent"
+            >
+              {t('landing.entry')}
+              <span
+                className="hidden border-l border-page/30 pl-4 text-[10px] tracking-[1.5px] xl:inline"
+                lang="en"
+              >
+                OPEN STUDIO
+              </span>
+            </Link>
+          </div>
+        </div>
+      )}
 
       {/* 档案征集弹窗：作品集批量上传（文件夹 / 多选 / 拖拽），满 120 张入馆换墙 */}
       <ArchiveIntakeModal open={archiveOpen} onClose={closeArchive} />

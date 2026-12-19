@@ -180,7 +180,7 @@ export interface OutputSettings {
   format: 'jpeg' | 'png' | 'webp'
   quality: number
   keepExif: boolean
-  naming: 'original' | 'datetime' | 'index'
+  naming: 'original' | 'datetime' | 'index' | 'sequence'
   /** 输出长边上限；0 = 原始尺寸 */
   longEdge: number
 }

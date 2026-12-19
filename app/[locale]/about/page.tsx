@@ -18,7 +18,7 @@ export default async function AboutPage({
         <p>{t('exifDesc')}</p>
       </div>
       <p className="mt-12 text-[11px] tracking-[2px] text-muted/70">
-        MI · LEICA · NIKON · SONY · FUJIFILM — CAMERA WATERMARK AESTHETICS
+        MI / LEICA / NIKON / SONY / FUJIFILM / CAMERA WATERMARK AESTHETICS
       </p>
     </main>
   )

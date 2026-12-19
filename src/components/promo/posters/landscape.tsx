@@ -77,8 +77,8 @@ export function GenX() {
       sub="相机品牌风格信息水印，解码 / 合成 / 导出全部在浏览器本地完成。照片永不上传，批量流水线出片。"
       backdrop={{ src: '/promo/tex-lightleak.jpg', grain: true, tint: 'rgba(8, 18, 31, 0.6)' }}
       features={[
-        ['01', '17 品牌模板 · 官方排版美学', 'OFFICIAL-STYLE LAYOUT'],
-        ['02', '照片永不上传 · 离线可用', 'LOCAL ONLY'],
+        ['01', '17 品牌模板 / 官方排版美学', 'OFFICIAL-STYLE LAYOUT'],
+        ['02', '照片永不上传 / 离线可用', 'LOCAL ONLY'],
         ['03', 'EXIF 完整保留', 'METADATA PRESERVED']
       ]}
       photo={
@@ -88,7 +88,7 @@ export function GenX() {
           style={{ ...photoFit, maxHeight: '94%' }}
         />
       }
-      footerNote="完全开源 · 免费 / OPEN SOURCE · FREE"
+      footerNote="完全开源 / 免费 / OPEN SOURCE / FREE"
     />
   )
 }
@@ -109,9 +109,9 @@ export function NikX() {
       sub="官方字形复刻的 Z 字红标水印——机身、镜头、参数、时间，按尼康官方排版落在每一张照片上。"
       backdrop={{ src: '/promo/tex-redstage.jpg', grain: true, tint: 'rgba(8, 18, 31, 0.62)' }}
       features={[
-        ['01', 'Z 字红标 · 官方双笔画 Z 字形', 'Z MARK · OFFICIAL GLYPH'],
+        ['01', 'Z 字红标 / 官方双笔画 Z 字形', 'Z MARK / OFFICIAL GLYPH'],
         ['02', '机身铭牌 NIKON 字标复刻', 'BODY-PLATE WORDMARK'],
-        ['03', '放映室 · 尼康 Z 特调模式', 'CINEMA · NIKON Z MODE']
+        ['03', '放映室 / 尼康 Z 特调模式', 'CINEMA / NIKON Z MODE']
       ]}
       photo={
         <WatermarkRender

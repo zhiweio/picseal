@@ -15,6 +15,8 @@ const PROBE_PX = 200
 export class FontBook {
   private loaded = new Set<string>()
 
+  constructor(private readonly fontSet = (globalThis as unknown as {fonts?:FontFaceSet}).fonts) {}
+
   /** 加载一个家族的拉丁子集（全部推荐字重），需要中文时再加载 CJK 子集 */
   async ensureFamily(familyId: FontFamilyId, needCjk: boolean): Promise<void> {
     const def = getFontFamily(familyId)
@@ -43,14 +45,8 @@ export class FontBook {
     const buf = await res.arrayBuffer()
     const face = new FontFace(cssName, buf, { weight: String(weight) })
     await face.load()
-    // worker 的 FontFaceSet 在 globalThis.fonts；主线程必须用 document.fonts
-    // （canvas 只认它——某些环境存在非标准 globalThis.fonts 注入，优先序不能反，
-    // 否则字体注册进了不可见集合，主线程全部文字衬线回退）
-    const fonts =
-      (typeof document !== 'undefined' ? document.fonts : undefined) ??
-      (globalThis as unknown as { fonts?: FontFaceSet }).fonts
-    if (!fonts) throw new Error('no FontFaceSet in this context')
-    fonts.add(face)
+    if (!this.fontSet) throw new Error('no FontFaceSet in this context')
+    this.fontSet.add(face)
     this.loaded.add(key)
   }
 }

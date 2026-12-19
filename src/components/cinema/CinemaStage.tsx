@@ -1,165 +1,286 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
-import clsx from 'clsx'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { Maximize, Minimize, Volume2, VolumeX, Square, Play } from 'lucide-react'
+import { useTranslations, useLocale } from 'next-intl'
+import { CornerBrackets } from '@/components/ui/primitives'
+import { formatTimecode, type CinemaTimeline } from '@/core/cinema/timeline'
+import type { PhotoItem } from '@/stores/photos'
+import { formatParams } from '@/core/exif/reader'
 import type { CinemaScene } from '@/three/cinema/scene'
+import type { CinemaEngine } from '@/lib/cinema-engine'
 
-export interface CinemaHudStatus {
-  t: number
-  duration: number
-  recording: boolean
-  photoIndex: number
-}
+const idle = () => null
+const noPlayer = () => () => {}
 
-/**
- * 放映厅 3D 舞台：three 场景挂载 + 光圈开合入场 + 取景器 HUD
- * （对焦角标 / REC 红点 / timecode / 进度规则线）。
- */
 export function CinemaStage({
-  screenCanvas,
+  player,
   stripThumbs,
-  status,
   webglFailed,
   onSceneReady,
   onStripClick,
-  reducedMotion
+  preparing,
+  theater,
+  muted,
+  onTheater,
+  onMute,
+  onStop,
+  onSeek,
+  timeline,
+  photos,
+  codec,
+  reducedMotion,
+  posterIndex,
+  finished,
+  onPlay
 }: {
-  screenCanvas: HTMLCanvasElement | null
+  player: CinemaEngine | null
   stripThumbs: Array<{ id: string; url: string }>
-  status: CinemaHudStatus | null
   webglFailed: boolean
   onSceneReady: (scene: CinemaScene | null) => void
-  onStripClick?: (index: number) => void
+  onStripClick: (index: number) => void
+  preparing: boolean
+  theater: boolean
+  muted: boolean
+  onTheater: () => void
+  onMute: () => void
+  onStop: () => void
+  onPlay?: () => void
+  onSeek: (t: number) => void
+  photos: PhotoItem[]
+  timeline: CinemaTimeline | null
+  codec: string
   reducedMotion: boolean
+  posterIndex: number
+  finished: boolean
 }) {
-  const containerRef = useRef<HTMLDivElement>(null)
+  const screenCanvas = player?.canvas
+  const status = useSyncExternalStore(player?.subscribe ?? noPlayer, player?.getStatus ?? idle, idle)
+  const t = useTranslations('cinema')
+  const zh = useLocale() === 'zh'
+  const fallback = useRef<HTMLDivElement>(null)
+  const container = useRef<HTMLDivElement>(null)
   const sceneRef = useRef<CinemaScene | null>(null)
-  const latestThumbsRef = useRef(stripThumbs)
+  const latestThumbs = useRef(stripThumbs)
+  const seekFrame = useRef(onStripClick)
+  seekFrame.current = onStripClick
 
   useEffect(() => {
-    if (!containerRef.current || !screenCanvas) return
-    // StrictMode 双挂载竞态：cleanup 常在动态 import 解析前运行——
-    // 无取消位会连建两个场景，旧场景的 rAF 永远泄漏
+    if (!webglFailed || !screenCanvas || !fallback.current) return
+    fallback.current.appendChild(screenCanvas)
+    return () => screenCanvas.remove()
+  }, [webglFailed, screenCanvas])
+
+  useEffect(() => {
+    if (!container.current || !screenCanvas) return
     let cancelled = false
-    void (async () => {
+    const theme = () => (document.documentElement.dataset.theme === 'day' ? 'day' : 'night')
+    const observer = new MutationObserver(() => sceneRef.current?.setTheme(theme(), true))
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+    const start = async () => {
       const { CinemaScene: Scene } = await import('@/three/cinema/scene')
-      if (cancelled || !containerRef.current || sceneRef.current) return
+      if (cancelled || !container.current) return
       const scene = new Scene({
-        container: containerRef.current,
+        container: container.current,
         screenCanvas,
         stripThumbs: [],
-        theme: ((document.documentElement.dataset.theme as 'night' | 'day') ?? 'night'),
+        theme: theme(),
         quality: window.innerWidth < 900 || window.devicePixelRatio > 2.4 ? 'performance' : 'high',
         reducedMotion,
-        onStripClick
+        onStripClick: (i) => seekFrame.current(i)
       })
       if (!scene.usable) {
-        scene.dispose()
         onSceneReady(null)
         return
       }
       sceneRef.current = scene
+      await scene.loaded
+      if (cancelled) return
+      scene.setStripThumbs(latestThumbs.current)
       onSceneReady(scene)
-      // 场景就绪前缩略图可能已到达（竞态兜底）
-      scene.setStripThumbs(latestThumbsRef.current)
-    })()
-
-    const themeObserver = new MutationObserver(() => {
-      const theme = (document.documentElement.dataset.theme as 'night' | 'day') ?? 'night'
-      sceneRef.current?.setTheme(theme, true)
-    })
-    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
-
-    return () => {
-      cancelled = true
-      themeObserver.disconnect()
+    }
+    void start().catch(() => {
+      if (cancelled) return
       sceneRef.current?.dispose()
       sceneRef.current = null
       onSceneReady(null)
+    })
+    return () => {
+      cancelled = true
+      observer.disconnect()
+      sceneRef.current?.dispose()
+      sceneRef.current = null
     }
-    // 场景只建一次（避免 WebGL 上下文重建风暴）；胶片帧经 setStripThumbs 增量更新
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [screenCanvas])
+  }, [screenCanvas, onSceneReady, reducedMotion])
 
-  // 缩略图由照片流水线异步逐张产出 → 防抖合并后只重建条带组
   useEffect(() => {
-    latestThumbsRef.current = stripThumbs
-    const timer = window.setTimeout(() => sceneRef.current?.setStripThumbs(stripThumbs), 300)
+    latestThumbs.current = stripThumbs
+    const timer = window.setTimeout(() => sceneRef.current?.setStripThumbs(stripThumbs), 80)
     return () => window.clearTimeout(timer)
   }, [stripThumbs])
 
-  const progress = status && status.duration > 0 ? Math.min(1, status.t / status.duration) : 0
-  const timecode = formatTimecode(status?.t ?? 0)
-  const frames = stripThumbs.length
-
+  const frames = photos.length
+  const index = status?.photoIndex ?? (finished ? -1 : posterIndex)
+  const ordinal =
+    finished || status?.segmentKind === 'outro' ? frames : index >= 0 && frames ? index + 1 : 0
+  const meta = photos[index]?.meta
+  const caption = meta
+    ? [meta.modelPretty ?? meta.model, meta.lens, formatParams(meta)].filter(Boolean).join('  /  ')
+    : ''
+  const timecode = formatTimecode(finished ? (timeline?.duration ?? 0) : (status?.t ?? 0))
+  const progress = finished
+    ? 1
+    : status && status.duration > 0
+      ? Math.min(1, status.t / status.duration)
+      : 0
+  const seekable = !!status && !status.recording
+  const phase = preparing
+    ? 'calibrating'
+    : status?.recording
+      ? 'recording'
+      : status
+        ? 'projecting'
+        : finished
+          ? 'finished'
+          : 'standby'
+  const english = phase === 'recording' ? 'REC / ' + codec + ' 1080P' : phase.toUpperCase()
+  const ticks =
+    timeline && (status || finished)
+      ? timeline.segments.map((seg) => ({
+          at: seg.start / timeline.duration,
+          active: seg.kind === 'photo' ? seg.index === index : seg.kind === status?.segmentKind,
+          section: seg.kind !== 'photo'
+        }))
+      : photos.map((_, i) => ({ at: i / frames, active: i === posterIndex, section: false }))
+  const tool =
+    'inline-grid size-8 shrink-0 place-items-center border border-white/25 bg-[#07111f]/75 hover:border-white aria-pressed:text-[#eac18a]'
+  const frame = (n: number) => String(n).padStart(3, '0')
   return (
-    <div ref={containerRef} className="relative h-full w-full overflow-hidden bg-[#07111f]">
-      {/* 光圈开合入场（相机取景 × 放映厅） */}
-      <div className="iris-shutter pointer-events-none absolute inset-0 z-30" aria-hidden />
-
-      {webglFailed ? (
-        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3">
-          <p className="text-[13px] tracking-[3px] text-muted">PICSEAL PROJECTION</p>
-          <p className="max-w-[380px] px-6 text-center text-[12px] leading-relaxed text-muted">
-            WebGL 不可用 · 幕面以平面模式放映
-          </p>
-        </div>
-      ) : null}
-
-      {/* 取景器 HUD */}
-      <div className="pointer-events-none absolute inset-0 z-20">
-        <FocusBracket className="left-5 top-5 border-l border-t" />
-        <FocusBracket className="right-5 top-5 border-r border-t" />
-        <FocusBracket className="bottom-5 left-5 border-b border-l" />
-        <FocusBracket className="bottom-5 right-5 border-b border-r" />
-
-        <div className="absolute left-12 top-6 flex items-center gap-3">
-          <span className={clsx('status-dot', status ? 'work' : undefined)} />
-          <span className="hud-label text-[#e9eef2]/70">PROJECTION / 放映</span>
-        </div>
-
-        <div className="absolute right-12 top-6 flex items-center gap-2 text-[11px] tabular-nums tracking-[1px] text-[#e9eef2]/80">
-          {status?.recording ? (
-            <>
-              <span className="h-2 w-2 animate-pulse rounded-none bg-nikon" />
-              <span className="text-nikon">REC</span>
-            </>
-          ) : status ? (
-            <>
-              <span className="h-2 w-2 bg-[#e9eef2]/60" />
-              <span>PLAY</span>
-            </>
-          ) : (
-            <span className="text-[#e9eef2]/50">STANDBY</span>
-          )}
-          <span>{timecode}</span>
-        </div>
-
-        <div className="absolute bottom-6 left-12 right-12 flex items-center gap-4">
-          <div className="h-[1px] flex-1 bg-[#e9eef2]/15">
-            <div
-              className="h-full bg-nikon transition-[width] duration-300"
-              style={{ width: `${progress * 100}%` }}
+    <div
+      ref={container}
+      className="cinema-screen relative h-full w-full overflow-hidden bg-[#07111f] text-[#e9eef2]"
+    >
+      <div className="iris-shutter pointer-events-none absolute inset-0 z-10" aria-hidden />
+      {webglFailed && (
+        <div
+          ref={fallback}
+          className="absolute inset-0 grid place-items-center [&>canvas]:max-h-full [&>canvas]:w-full [&>canvas]:object-contain"
+        />
+      )}
+      <div className="pointer-events-none absolute inset-3 z-20 sm:inset-5 screen-hud">
+        <CornerBrackets size={20} className="!text-white/45" />
+        <header className="absolute inset-x-3 top-1 flex items-center justify-between gap-1 text-[9px] font-medium tabular-nums tracking-widest sm:inset-x-6 sm:text-[11px]">
+          <div data-phase={phase} role="status" className="flex min-w-0 items-center gap-2">
+            <i
+              className={
+                'size-1.5 shrink-0 ' +
+                (status?.recording
+                  ? 'bg-nikon animate-pulse'
+                  : preparing
+                    ? 'bg-[#d9b38a]'
+                    : status
+                      ? 'bg-[#b7cfbd]'
+                      : 'bg-white/60')
+              }
             />
+            <span className="truncate">SCREEN / {english}</span>
+            {zh && <span className="hidden text-white/65 md:inline">/ {t('phase.' + phase)}</span>}
+            {webglFailed && <span> / 2D</span>}
           </div>
-          <span className="text-[10px] tabular-nums tracking-[1px] text-[#e9eef2]/50">
-            {frames > 0 && status && status.photoIndex >= 0
-              ? `FRAME ${String(status.photoIndex + 1).padStart(3, '0')}/${String(frames).padStart(3, '0')}`
-              : `${frames} FRAMES`}
-          </span>
+          <div className="pointer-events-auto flex items-center gap-1.5">
+            <time className="mr-1 font-mono text-[12px] tracking-[.12em] sm:mr-3 sm:text-[15px]">
+              {timecode}
+            </time>
+            {theater && (status || preparing) && (
+              <button className={tool} aria-label={t('stop')} title={t('stop')} onClick={onStop}>
+                <Square size={12} />
+              </button>
+            )}
+            {theater && !status && !preparing && onPlay && (
+              <button className={tool} aria-label={t('preview')} title={t('preview')} onClick={onPlay}>
+                <Play size={14} />
+              </button>
+            )}
+            <button
+              className={tool}
+              aria-pressed={muted}
+              title={t('mute')}
+              aria-label={t('mute')}
+              onClick={onMute}
+            >
+              {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
+            </button>
+            <button
+              className={tool}
+              aria-pressed={theater}
+              title={t('theater')}
+              aria-label={t('theater')}
+              onClick={onTheater}
+            >
+              {theater ? <Minimize size={14} /> : <Maximize size={14} />}
+            </button>
+          </div>
+        </header>
+        <div className="absolute left-4 top-14 hidden text-[9px] uppercase tracking-[.25em] text-white/60 sm:block">
+          <span className="text-[#eac18a]">CUE 01</span>
+          <span className="mx-2 text-white/25">/</span>
+          {frames ? `${String(frames).padStart(2, '0')} FRAME REEL` : 'EMPTY REEL'}
+        </div>
+        <div className="absolute right-4 top-14 hidden text-right text-[9px] uppercase tracking-[.25em] text-white/45 sm:block">
+          <div>LOCAL LIGHT / 24FPS FEEL</div>
+          <div className="mt-1 text-[#eac18a]">{finished ? 'HOUSE LIGHTS' : 'PROJECTOR LOCK'}</div>
+        </div>
+        <span className="inspect-hint absolute bottom-[74px] left-1/2 -translate-x-1/2 border border-white/25 bg-[#07111f]/85 px-3 py-1.5 text-[10px] tracking-[.12em] opacity-0 transition-opacity">
+          {t('zoom')}
+          {zh && ' / SCROLL TO INSPECT'}
+        </span>
+        <div className="absolute inset-x-4 bottom-1 text-[10px] leading-5 tabular-nums sm:inset-x-6 sm:text-[11px]">
+          <div className="mb-1 flex items-center justify-between gap-3">
+            <span className="truncate text-white/85">
+              {caption ||
+                (!frames
+                  ? '1920 × 1080 / 30 FPS'
+                  : finished
+                    ? 'FIN'
+                    : status?.segmentKind?.toUpperCase())}
+            </span>
+            <span className="shrink-0 tracking-widest">
+              FRAME {frame(ordinal)} / {frame(frames)}
+            </span>
+          </div>
+          <div className="relative flex h-5 items-center focus-within:outline focus-within:outline-white/60">
+            <div className="h-px w-full bg-white/25">
+              <div className="h-0.5 bg-nikon" style={{ width: progress * 100 + '%' }} />
+            </div>
+            {ticks.map((tick, i) => (
+              <i
+                key={i}
+                style={{ left: tick.at * 100 + '%' }}
+                className={
+                  'absolute w-px ' +
+                  (tick.active
+                    ? 'h-3 bg-nikon'
+                    : (tick.section ? 'h-2.5 ' : 'h-1.5 ') +
+                      (tick.at < progress ? 'bg-nikon' : 'bg-white/55'))
+                }
+              />
+            ))}
+            {seekable && (
+              <input
+                type="range"
+                aria-label={t('seek')}
+                aria-valuetext={timecode}
+                min={0}
+                max={status.duration}
+                step={1 / 30}
+                value={Math.max(status.t, 0)}
+                onChange={(e) => onSeek(Number(e.target.value))}
+                className="pointer-events-auto absolute inset-0 h-full w-full cursor-pointer opacity-0"
+              />
+            )}
+          </div>
         </div>
       </div>
     </div>
   )
-}
-
-function FocusBracket({ className }: { className: string }) {
-  return <span className={clsx('absolute h-6 w-6 border-[#e9eef2]/40', className)} aria-hidden />
-}
-
-function formatTimecode(seconds: number): string {
-  const s = Math.max(0, Math.floor(seconds))
-  const mm = String(Math.floor(s / 60)).padStart(2, '0')
-  const ss = String(s % 60).padStart(2, '0')
-  return `${mm}:${ss}`
 }

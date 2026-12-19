@@ -29,6 +29,17 @@ export const CINEMA_OUTRO_SECONDS = 6
 export const CINEMA_MUSIC_FADE_IN = 1.6
 export const CINEMA_MUSIC_FADE_OUT = 3.2
 
+export type CinemaPace = 'quiet' | 'standard' | 'pulse'
+export type CinemaTransition = 'cut' | 'dissolve' | 'flash'
+export type CinemaAspect = 'wide' | 'square' | 'portrait'
+
+export interface CinemaEditProfile {
+  pace: CinemaPace
+  transition: CinemaTransition
+  aspect: CinemaAspect
+  captions: boolean
+}
+
 /* ───────────────────────── 照片选取 ───────────────────────── */
 
 export interface CinemaPhoto {
@@ -58,7 +69,10 @@ export interface SelectionOptions {
 }
 
 /** 选取三态：不足（missing>0）/ 恰好 / 超量（selected=等距采样预选） */
-export function selectPhotos<T extends CinemaPhoto>(items: readonly T[], opts: SelectionOptions = {}): SelectionResult<T> {
+export function selectPhotos<T extends CinemaPhoto>(
+  items: readonly T[],
+  opts: SelectionOptions = {}
+): SelectionResult<T> {
   const min = opts.min ?? CINEMA_MIN_PHOTOS
   const max = opts.max ?? CINEMA_MAX_PHOTOS
   const timeOf = opts.timeOf ?? ((item: CinemaPhoto) => captureTimeOf(item.meta))
@@ -215,6 +229,7 @@ export interface CinemaTimeline {
   musicEnd: number
   /** 开场段时长（0 = 无开场素材） */
   introSeconds: number
+  transition: CinemaTransition
 }
 
 export interface TimelineOptions {
@@ -223,13 +238,22 @@ export interface TimelineOptions {
   photoSeconds?: number
   crossfade?: number
   outroSeconds?: number
+  transition?: CinemaTransition
 }
 
 /** 组装时间轴：段间以 crossfade 重叠，片头播完照片直接开演（无开幕卡），musicStart 起于照片段 */
-export function buildTimeline(photos: readonly TimelinePhoto[], opts: TimelineOptions = {}): CinemaTimeline {
+export function buildTimeline(
+  photos: readonly TimelinePhoto[],
+  opts: TimelineOptions = {}
+): CinemaTimeline {
   const intro = Math.max(0, opts.introSeconds ?? 0)
   const photoDur = opts.photoSeconds ?? CINEMA_PHOTO_SECONDS
-  const xfade = Math.min(opts.crossfade ?? CINEMA_CROSSFADE, photoDur / 2, intro || Infinity)
+  const transition = opts.transition ?? 'dissolve'
+  const xfade = Math.min(
+    transition === 'cut' ? 0 : opts.crossfade ?? CINEMA_CROSSFADE,
+    photoDur / 2,
+    intro || Infinity
+  )
   const outroDur = opts.outroSeconds ?? CINEMA_OUTRO_SECONDS
 
   const segments: Segment[] = []
@@ -265,6 +289,7 @@ export function buildTimeline(photos: readonly TimelinePhoto[], opts: TimelineOp
     musicStart: photosStart,
     musicEnd: outroStart + outroDur,
     introSeconds: intro
+    ,transition
   }
 }
 
@@ -285,6 +310,7 @@ export interface DrawPlan {
   /** 谢幕尾部的渐隐至黑（0-1） */
   fadeToBlack: number
   finished: boolean
+  flash?: number
 }
 
 export function clamp01(v: number): number {
@@ -299,7 +325,12 @@ const OUTRO_FADE = 0.9
 /** t 时刻的绘制计划：与时间轴重叠的段各成一图层，按 start 升序（后段盖上） */
 export function frameAt(timeline: CinemaTimeline, t: number): DrawPlan {
   if (t < 0 || t >= timeline.duration) {
-    return { layers: [], fadeToBlack: t >= timeline.duration ? 1 : 0, finished: t >= timeline.duration }
+    return {
+      layers: [],
+      fadeToBlack: t >= timeline.duration ? 1 : 0,
+      finished: t >= timeline.duration,
+      flash: 0
+    }
   }
   const xfade = timeline.segments.length > 1 ? minOverlap(timeline) : 0
   const layers: DrawLayer[] = []
@@ -315,17 +346,25 @@ export function frameAt(timeline: CinemaTimeline, t: number): DrawPlan {
       kb = kenburnsAt(seg.kb, p)
       const local = t - seg.start
       const outAt = seg.duration - CAPTION_IN
-      captionAlpha =
-        Math.min(clamp01((local - CAPTION_IN) / CAPTION_RAMP), clamp01((outAt - local) / CAPTION_RAMP))
+      captionAlpha = Math.min(
+        clamp01((local - CAPTION_IN) / CAPTION_RAMP),
+        clamp01((outAt - local) / CAPTION_RAMP)
+      )
     }
     layers.push({ seg, alpha, captionAlpha, kb })
   }
   const outro = timeline.segments[timeline.segments.length - 1]
   const fadeToBlack =
-    outro?.kind === 'outro'
-      ? clamp01((t - (outro.start + outro.duration - OUTRO_FADE)) / OUTRO_FADE)
-      : 0
-  return { layers, fadeToBlack, finished: false }
+    outro?.kind === 'outro' ? clamp01((t - (outro.start + outro.duration - OUTRO_FADE)) / OUTRO_FADE) : 0
+  let flash = 0
+  if (timeline.transition === 'flash') {
+    for (const seg of timeline.segments) {
+      if (seg.kind !== 'photo' || seg.index === 0) continue
+      const distance = Math.abs(t - seg.start)
+      if (distance < 0.12) flash = Math.max(flash, 1 - distance / 0.12)
+    }
+  }
+  return { layers, fadeToBlack, finished: false, flash }
 }
 
 /** 段间实际重叠宽度（首段前导淡入不计） */
@@ -338,4 +377,17 @@ function minOverlap(timeline: CinemaTimeline): number {
     prevEnd = seg.start + seg.duration
   }
   return Number.isFinite(overlap) ? overlap : 0
+}
+
+/** Non-drop-frame, matching the browser recorder's 30 fps video track. */
+export function formatTimecode(seconds: number) {
+  // Avoid losing a frame when a sample time (e.g. 123 / 30) rounds down in binary.
+  const frames = Math.max(0, Math.floor(seconds * CINEMA_FPS + 1e-8))
+  return [
+    Math.floor(frames / (60 * CINEMA_FPS)),
+    Math.floor(frames / CINEMA_FPS) % 60,
+    frames % CINEMA_FPS
+  ]
+    .map((n) => String(n).padStart(2, '0'))
+    .join(':')
 }

@@ -23,12 +23,12 @@ const l = (id: string, w: number, Comp: ComponentType): PosterDef => ({ id, w, h
 const v = (id: string, Comp: ComponentType): PosterDef => ({ id, w: V916.w, h: V916.h, design: V916, Comp })
 
 export const POSTERS: PosterDef[] = [
-  // 通用线 · 小红书 3:4 轮播
+  // 通用线 / 小红书 3:4 轮播
   p('gen-xhs-cover', GenXhsCover),
   p('gen-xhs-local', GenXhsLocal),
   p('gen-xhs-batch', GenXhsBatch),
   p('gen-xhs-exif', GenXhsExif),
-  // 尼康线 · 小红书 3:4 轮播
+  // 尼康线 / 小红书 3:4 轮播
   p('nik-xhs-cover', NikXhsCover),
   p('nik-xhs-glyph', NikXhsGlyph),
   p('nik-xhs-cinema', NikXhsCinema),

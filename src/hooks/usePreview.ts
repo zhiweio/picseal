@@ -1,160 +1,173 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { WatermarkTemplate } from '@/core/types'
 import type { PhotoItem } from '@/stores/photos'
 import { BlobUrlCache } from '@/lib/preview-cache'
 import { getRenderPool } from '@/workers/pool'
-import { getResizeKernel } from '@/core/render/resize-kernel'
+import { usePreferences } from '@/stores/preferences'
 
 export interface PreviewResult {
   url: string
   width: number
   height: number
-  /** 照片在输出画布中的实际绘制矩形（canvas 像素），A/B 原图层对位用 */
   photoRect: { x: number; y: number; w: number; h: number }
+  photoId: string
+  template: WatermarkTemplate
 }
 
-/** 预览结果 LRU：键 photoId+templateJson，最多 12 条；URL 由缓存独占管理 */
-const cache = new BlobUrlCache<PreviewResult>({
-  max: 12,
-  getUrl: (v) => v.url
-})
+const cache = new BlobUrlCache<PreviewResult>({ max: 12, getUrl: (value) => value.url })
+// A mounted strip owns its own URLs. Evicting a blob never invalidates a visible thumbnail.
+const minis = new Map<string, Blob>()
 
-function cacheKey(photo: PhotoItem, template: WatermarkTemplate): string {
-  return `${photo.id}|${JSON.stringify(template)}`
+function cacheKey(photo: PhotoItem, template: WatermarkTemplate, edge: number, kernel: string) {
+  return [photo.id, photo.metaStatus, edge, kernel, JSON.stringify(template)].join('|')
 }
 
-export function clearPreviewCache(): void {
+export function clearPreviewCache() {
   cache.clear()
+  minis.clear()
 }
 
-/** 照片被移除时按 photoId 清理其预览与小样缓存条目（撤销后按需重渲染，无正确性风险） */
-export function purgePhotoCaches(photoId: string): void {
-  const prefix = `${photoId}|`
+export function purgePhotoCaches(photoId: string) {
+  const prefix = photoId + '|'
   cache.deleteByPrefix(prefix)
-  miniCache.deleteByPrefix(prefix)
+  for (const key of minis.keys()) if (key.startsWith(prefix)) minis.delete(key)
 }
 
-/**
- * 实时预览管线：防抖 160ms + 代际戳丢弃过期结果 + LRU 缓存。
- * 返回 null 表示首帧尚未就绪（调用方显示占位）。
- * invalidate：图片加载失败（URL 失效）时踢出缓存并强制重渲染的自愈路径。
- */
 export function usePreview(
   photo: PhotoItem | undefined,
   template: WatermarkTemplate,
   maxLongEdge = 2560
-): { preview: PreviewResult | null; rendering: boolean; invalidate: () => void } {
-  const [preview, setPreview] = useState<PreviewResult | null>(null)
+) {
+  const [last, setLast] = useState<PreviewResult | null>(null)
   const [rendering, setRendering] = useState(false)
+  const [failed, setFailed] = useState(false)
   const [nonce, setNonce] = useState(0)
-  const generation = useRef(0)
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const resizeKernel = usePreferences((s) => s.resizeKernel)
+  const key = photo ? cacheKey(photo, template, maxLongEdge, resizeKernel) : ''
 
   useEffect(() => {
-    if (!photo) {
-      setPreview(null)
-      setRendering(false)
+    setFailed(false)
+    if (!photo || photo.metaStatus === 'pending') {
+      setLast(null)
+      setRendering(!!photo)
       return
     }
-
-    const key = cacheKey(photo, template)
     const cached = cache.get(key)
     if (cached) {
-      setPreview(cached)
+      setLast(cached)
       setRendering(false)
       return
     }
-
+    const controller = new AbortController()
+    const { signal } = controller
     setRendering(true)
-    const gen = (generation.current += 1)
-
-    if (timer.current) clearTimeout(timer.current)
-    timer.current = setTimeout(() => {
-      void getRenderPool()
-        .run({
-          kind: 'preview',
-          file: photo.file,
-          meta: photo.meta ?? {},
-          template,
-          maxLongEdge,
-          resizeKernel: getResizeKernel()
-        })
-        .then((res) => {
-          if (gen !== generation.current) return // 过期结果丢弃
-          if (res.ok && res.kind === 'preview') {
-            const value = {
-              url: URL.createObjectURL(res.blob),
-              width: res.width,
-              height: res.height,
-              photoRect: res.photoRect
-            }
-            cache.set(key, value)
-            setPreview(value)
-          } else if (gen === generation.current) {
-            // 渲染失败不能静默冻结在旧帧（表现为"设置不生效"），至少留下诊断线索
-            console.warn('[picseal] preview render failed:', !res.ok ? res.error : 'unexpected response')
-          }
-          if (gen === generation.current) setRendering(false)
-        })
-        .catch((err) => {
-          if (gen === generation.current) {
-            console.warn('[picseal] preview pipeline error:', err)
-            setRendering(false)
-          }
-        })
-    }, 160)
-
+    const timer = setTimeout(async () => {
+      try {
+        const res = await getRenderPool().run(
+          {
+            kind: 'preview',
+            file: photo.file,
+            meta: photo.meta ?? {},
+            template,
+            maxLongEdge,
+            resizeKernel
+          },
+          signal
+        )
+        if (!res.ok || res.kind !== 'preview') throw new Error('Preview unavailable')
+        if (signal.aborted) return
+        const value = {
+          url: URL.createObjectURL(res.blob),
+          width: res.width,
+          height: res.height,
+          photoRect: res.photoRect,
+          photoId: photo.id,
+          template
+        }
+        cache.set(key, value)
+        setLast(value)
+      } catch {
+        if (!signal.aborted) {
+          setLast(null)
+          setFailed(true)
+        }
+      } finally {
+        if (!signal.aborted) setRendering(false)
+      }
+    }, 70)
     return () => {
-      if (timer.current) clearTimeout(timer.current)
+      controller.abort()
+      clearTimeout(timer)
     }
-  }, [photo, template, maxLongEdge, nonce])
+  }, [photo, template, key, maxLongEdge, resizeKernel, nonce])
 
   const invalidate = useCallback(() => {
-    if (!photo) return
-    cache.delete(cacheKey(photo, template))
-    setPreview(null)
+    cache.delete(key)
+    setLast(null)
     setNonce((n) => n + 1)
-  }, [photo, template])
+  }, [key])
 
-  return { preview, rendering, invalidate }
+  // Keep a previous proof only for the same photograph, including its matching overlay geometry.
+  return { preview: last?.photoId === photo?.id ? last : null, rendering, failed, invalidate }
 }
 
-/** 模板小样（模板列表的实时缩略渲染），独立轻缓存；淘汰不吊销（缩略图被面板长期持有） */
-const miniCache = new BlobUrlCache<string>({
-  max: 24,
-  getUrl: (v) => v,
-  revokeOnEvict: false
-})
+export interface Proof {
+  id: string
+  photo: PhotoItem
+  template: WatermarkTemplate
+}
 
-export async function renderMiniPreview(
-  photo: PhotoItem,
-  template: WatermarkTemplate,
-  longEdge = 220
-): Promise<string | undefined> {
-  const key = `${photo.id}|${template.id}|mini`
-  const hit = miniCache.get(key)
-  if (hit) return hit
-  try {
-    const res = await getRenderPool().run({
-      kind: 'preview',
-      file: photo.file,
-      meta: photo.meta ?? {},
-      template,
-      maxLongEdge: longEdge
-    })
-    if (res.ok && res.kind === 'preview') {
-      const url = URL.createObjectURL(res.blob)
-      miniCache.set(key, url)
-      return url
+export function useMiniPreviews(requests: Proof[], maxLongEdge = 320) {
+  const resizeKernel = usePreferences((s) => s.resizeKernel)
+  const [urls, setUrls] = useState<Record<string, string>>({})
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    const owned: string[] = []
+    const tasks = requests.filter((r) => r.photo.metaStatus !== 'pending')
+    let index = 0
+    setUrls({})
+    async function render() {
+      while (!signal.aborted && index < tasks.length) {
+        const { id, photo, template } = tasks[index++]!
+        const key = cacheKey(photo, template, maxLongEdge, resizeKernel)
+        let blob = minis.get(key)
+        if (!blob) {
+          try {
+            const res = await getRenderPool().run(
+              {
+                kind: 'preview',
+                file: photo.file,
+                meta: photo.meta ?? {},
+                template,
+                maxLongEdge,
+                resizeKernel
+              },
+              signal
+            )
+            if (signal.aborted || !res.ok || res.kind !== 'preview') continue
+            blob = res.blob
+          } catch {
+            if (!signal.aborted) setUrls((prev) => ({ ...prev, [id]: '' }))
+            continue
+          }
+        }
+        minis.delete(key)
+        minis.set(key, blob)
+        if (minis.size > 64) minis.delete(minis.keys().next().value!)
+        const url = URL.createObjectURL(blob)
+        owned.push(url)
+        setUrls((prev) => ({ ...prev, [id]: url }))
+      }
     }
-  } catch {
-    return undefined
-  }
-  return undefined
-}
-
-export function clearMiniCache(): void {
-  miniCache.clear()
+    void render()
+    void render()
+    return () => {
+      controller.abort()
+      owned.forEach((url) => URL.revokeObjectURL(url))
+    }
+  }, [requests, maxLongEdge, resizeKernel])
+  return urls
 }

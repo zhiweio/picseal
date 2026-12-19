@@ -1,42 +1,54 @@
-# 模型工作区（无头 Blender 建模管线）
+# PICSEAL 光学模型
 
-管线移植自 Rhine-Music-Demo 的 `art/build_music_cd.py`（MIT，© LBEILC / RonaldDeng）。
-正常运行网站不需要安装 Blender；运行时资源位于 `public/assets/`。
+模型和审查图都可以在项目根目录生成。先执行 `pnpm install`。运行网站无需 Blender，也不依赖外部环境贴图。基础导出工具 `lib/pipeline.py` 移植自 Rhine-Music-Demo 的 `art/build_music_cd.py`（MIT，© LBEILC / RonaldDeng）。
 
-## 命令
+## 照片档案匣
+
+`scripts/build-photo-case-glb.mjs` 定义闭合实体的截面、三角面和加权法线。共有两种导出方式。
 
 ```sh
-# 生成/更新照片档案卡（存 .blend + 导出 GLB + 生成 src/three/wall/asset.ts 指纹引用）
-blender --background --python art/build_photo_case.py
+# 有 Blender 时生成可编辑的 .blend、GLB 和指纹
+blender -b --factory-startup --python-exit-code 1 -P art/build_photo_case.py
 
-# 归一化外部 Eumig 放映机模型（默认 ~/Downloads/eumig_film_projector.glb，EUMIG_SRC 可覆盖；
-# 缩放 6× 居中 + 部件改名对齐旋转钩子 + 保留 PBR → GLB + src/three/cinema/asset.ts 指纹）
-PICSEAL_REVIEW=1 blender --background --python art/prepare_projector_glb.py
+# 仅用 Node 和 Three.js 生成同构 GLB 和指纹
+node scripts/build-photo-case-glb.mjs
 
-# 审查渲染（出 PNG 供视觉对照，不随发布分发）
-blender --background --python art/review_studio.py
-
-# 宣传静帧渲染（放映厅 / 档案墙 / 玻璃相框特写，产出 art/promo_render/，详见 promo/README.md）
-blender -b --python art/promo_stills.py -- --scene cinema --sizes 16x9,3x4,9x16
+# 检查几何、绕序、装配空间与导出文件指纹
+pnpm exec vitest run src/three/wall/card.test.ts
 ```
 
-## 管线规范
+Blender 调用 Node 的 `--mesh` 模式，焊接重合位置，按面角保留法线并写入 `art/photo-case.blend`。统一用 Three.js 的 Y 向上坐标建模，Blender 中的坐标为 `(x, -z, y)`。导出的外廓为 4.45 × 3.35 × 0.14，中心高度 1.85。
 
-- **无头运行**：`blender --background --python`，`read_factory_settings(use_empty=True)` 空场景起步，全脚本可复现、可版本化。
-- **three.js 坐标系直接建模**（X 右、Y 上、Z 前）：Blender 位置取 `(x, -z, y)`、尺寸取 `(宽, 厚, 高)`；gltf 导出器的 Z-up→Y-up 变换会精确还原 three 坐标，前端零换算。卡片中心高度 y=1.85 烘焙进几何。
-- **材质即 surface 名**：`Frosted_Polymer` / `Ivory_Edges` / `Optical_Diffuser` 三个名字贯穿 Blender、GLB 与 three.js 的外观系统。Principled BSDF 只设 Base Color / Roughness / Transmission / IOR 1.46（Blender 端数值仅供审查渲染，运行时由前端 `configurePhotoGlass` 全面接管）。
-- **制造感倒角**：BEVEL modifier（width 0.012–0.022、segments=2）→ 全部面 smooth → WEIGHTED_NORMAL（keep_sharp=True）→ 逐个 apply。
-- **按材质合并**：同材质对象 join 为单 mesh（渲染器的固定实例批次），命名 `<Model>__<材质名>`，origin 归零。
-- **GLB extras**：`obj['photoCaseShell'] = True` + `export_extras=True` → three.js 侧读 `userData` 识别壳体。
-- **SHA256 指纹缓存**：导出后取 GLB SHA256 前 12 位，自动生成 `src/three/wall/asset.ts`（`?v=<digest>` 查询参数使浏览器缓存失效）。**不要手改该文件**。
+| GLB 材质 | 结构 |
+| --- | --- |
+| Ivory_Edges | 一体式斜接框，0.26 书脊，0.009 外倒角，双止口 |
+| Frosted_Polymer | 前盖，z 从 +0.028 到 +0.062，0.004 倒角 |
+| Optical_Diffuser | 后扩散板和 15° 装裱斜面，底板 z = +0.002 |
+| Titanium_Fasteners | 上下定位销和抽取肩 |
+| Champagne_Index | 书脊前棱的单处基准线 |
 
-## 文件
+印刷面由 `src/three/wall/card.ts` 在 z = +0.006 装入。运行时的清透玻璃、斜面折射、书脊字标及环境反射分别见 `glass.ts`、`liquid.ts`、`engraving.ts` 和 `environment.ts`。前盖上不印文字和花纹。
 
-- `lib/pipeline.py`：共享管线库（`material` / `box` / `merge_by_material` / `export`）。
-- `build_photo_case.py`：照片档案卡 —— 磨砂前盖板 + 后扩散板 + 左连续书脊 + 上/下/右三边框；外廓 4.45 × 3.35 × 0.14。
-- `prepare_projector_glb.py`：**当前生效** —— 消费外部高精 Eumig 放映机模型（PBR 扫描件，25,559 顶点/17 部件/3 材质 4 贴图）：保留层级与原始材质，包一层 `EumigProjector` 统一缩放 6× + 几何居中；`Reel.001→ReelSupply`、`Reel.002→ReelTakeup`、`Focusing_Knob→FocusRing` 改名对齐运行时旋转钩子（盘轴沿 X）。⚠️ 模型来源为用户下载（`~/Downloads/eumig_film_projector.glb`），**发布前需核实其许可证**（Sketchfab/Poly Haven 等 CC 许可通常可再分发，需署名）。
-- `build_projector.py`：程序化建模的备选方案（十材质词汇/微细节密度的自制放映机）—— 已被 Eumig 模型取代，保留作为无外部依赖的回退。
-- `review_studio.py`：三灯棚拍审查渲染（Cycles）。
-- `photo-case.blend` / `eumig-projector.blend`：生成产物；`review/`：审查 PNG（gitignore）。
+两个导出器均写入 `public/assets/photo-case.glb`，并由实际二进制的 SHA256 前 12 位生成 `src/three/wall/asset.ts`。导出器的元数据和顶点排列可以不同。发布时请将 GLB 和相应指纹一起更新。启用可选媒体域名的部署还需按 [媒体同步说明](../docs/media-cdn.md) 更新发布资源。
 
-新增模型：复制 `build_photo_case.py` 的结构，调 `box()` 序列与材质表，复用 `lib/pipeline.py` 与 `export()`。
+## 工作台物镜
+
+```sh
+# Cycles 输出 1920 × 1440 透明底物镜分解图
+blender -b --factory-startup --python-exit-code 1 -P art/build_studio_optic.py
+
+# 可选的低采样审查图及可编辑场景
+blender -b --factory-startup --python-exit-code 1 -P art/build_studio_optic.py -- --proof /tmp/picseal-optic.png --blend /tmp/picseal-optic.blend
+```
+
+脚本逐件构建镜筒、滚花环、光圈叶片和镀膜镜片。工作台只读取 `public/assets/objective-50-v2.webp`，不加载 Three.js。更新图像时同步更换文件名和引用。
+
+## 放映机和暗房
+
+当前放映厅由 `src/three/cinema/projector.ts` 在浏览器本地生成机身、卷盘、绕片、调焦筒和镜头。静态零件按材质合并，双盘与对焦环独立旋转。竖屏时出光口沿转接筒移出收片盘的遮挡范围。`framing.ts` 负责构图，`darkroom.ts` 负责地面反射和银幕回光。
+
+```sh
+pnpm exec vitest run src/three/cinema/framing.test.ts
+```
+
+原有的 `build_projector.py`、`prepare_projector_glb.py` 和旧放映机模型供历史渲染工程使用。当前站内放映厅不请求旧扫描件，单独使用扫描件前仍需核对其许可。宣传静帧与审查脚本见 [宣传素材说明](../promo/README.md)。

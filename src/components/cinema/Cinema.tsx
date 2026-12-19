@@ -2,680 +2,873 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
-import Link from 'next/link'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
+import { useReducedMotion } from 'motion/react'
 import clsx from 'clsx'
-import { ArrowLeft, Clapperboard, Download, Film, Music4, Square, Upload } from 'lucide-react'
+import {
+  Clapperboard,
+  Download,
+  Film,
+  Grid2X2,
+  Music4,
+  Play,
+  Square,
+  Upload,
+  X,
+  Plus,
+  PanelsTopLeft,
+  Disc
+} from 'lucide-react'
+import { Link } from '@/i18n/navigation'
 import type { CinemaScene } from '@/three/cinema/scene'
-import type { PlaybackResult, PlaybackStatus } from '@/core/cinema/engine'
-import { CinemaEngine, pickRecordingMime, summarizeSpan } from '@/core/cinema/engine'
-import { CINEMA_HEIGHT, CINEMA_MIN_PHOTOS, CINEMA_MAX_PHOTOS, CINEMA_WIDTH, coverCropRect, frameAt, sampleEvenly, selectPhotos } from '@/core/cinema/timeline'
+import { CinemaEngine, pickRecordingMime, summarizeSpan } from '@/lib/cinema-engine'
+import {
+  CINEMA_MIN_PHOTOS,
+  CINEMA_MAX_PHOTOS,
+  CINEMA_WIDTH,
+  formatTimecode,
+  selectPhotos
+} from '@/core/cinema/timeline'
+import type { CinemaEditProfile } from '@/core/cinema/timeline'
 import { saveBlob } from '@/lib/delivery'
-import { resolveCinemaMedia, saveUserMedia, CINEMA_MEDIA_KEYS, type ResolvedCinemaMedia } from '@/lib/cinema-assets'
+import { collectDroppedFiles } from '@/lib/drop'
+import { addRoll } from '@/lib/samples'
+import {
+  resolveCinemaMedia,
+  saveUserMedia,
+  CINEMA_MEDIA_KEYS,
+  type ResolvedCinemaMedia
+} from '@/lib/cinema-assets'
 import { usePhotos, type PhotoItem } from '@/stores/photos'
 import { useSettings } from '@/stores/settings'
 import { usePreferences } from '@/stores/preferences'
-import { renderMiniPreview } from '@/hooks/usePreview'
+import { BUILTIN_TEMPLATES } from '@/core/templates/builtin'
+import { useMiniPreviews } from '@/hooks/usePreview'
 import { getRenderPool } from '@/workers/pool'
-import { BigCount, Panel, StatusDot, TermButton } from '@/components/ui/primitives'
+import { StatusDot, TermButton, TermSelect, TermSwitch } from '@/components/ui/primitives'
 import { RemoteMediaDialog } from '@/components/ui/RemoteMediaDialog'
+import { TermDialog } from '@/components/ui/TermDialog'
+import { Wordmark } from '@/components/ui/Wordmark'
+import { NikonZMark } from '@/components/ui/NikonZMark'
 import { CreditsDialog } from './CreditsDialog'
 import { LangToggle, ThemeToggle } from '@/components/Toggles'
 import { PhotoPicker } from './PhotoPicker'
 
 const CinemaStage = dynamic(() => import('./CinemaStage').then((m) => m.CinemaStage), { ssr: false })
 
-type Phase = 'idle' | 'preparing' | 'running' | 'done'
+type Phase = 'idle' | 'preparing' | 'running' | 'recording' | 'done'
+type Recording = { blob: Blob; name: string; duration: number }
+type MediaSlot = keyof typeof CINEMA_MEDIA_KEYS
 
-/** 放映室：把工作台照片剪成一部作品集电影（开场素材 + 配乐 + Ken Burns 蒙太奇） */
+function recordingLabel(result: Recording) {
+  return [
+    result.name.split('.').at(-1)?.toUpperCase(),
+    formatTimecode(result.duration),
+    (result.blob.size / 1048576).toFixed(1) + ' MB'
+  ].join(' / ')
+}
+function releaseMedia(media: ResolvedCinemaMedia | null) {
+  media?.objectUrls.forEach((url) => URL.revokeObjectURL(url))
+}
+
+function Screening({ result, onClose }: { result: Recording; onClose: () => void }) {
+  const t = useTranslations('cinema')
+  const player = useRef<HTMLVideoElement>(null)
+  useEffect(() => {
+    const video = player.current!
+    const url = URL.createObjectURL(result.blob)
+    video.src = url
+    return () => {
+      video.pause()
+      video.removeAttribute('src')
+      video.load()
+      URL.revokeObjectURL(url)
+    }
+  }, [result])
+  return (
+    <TermDialog onClose={onClose} label={t('replay')} className="w-[min(1120px,94vw)]">
+      <header className="flex items-center justify-between border-b border-line px-4 py-3">
+        <span className="hud-label text-ink">
+          {t('replay')} / {result.name}
+        </span>
+        <button onClick={onClose} aria-label={t('picker.close')}>
+          <X size={18} />
+        </button>
+      </header>
+      <video ref={player} controls autoPlay playsInline className="max-h-[73dvh] w-full bg-black" />
+      <footer className="flex items-center justify-between gap-3 px-4 py-3">
+        <span className="hud-label">{recordingLabel(result)}</span>
+        <TermButton onClick={() => saveBlob(result.blob, result.name)}>
+          <Download size={13} />
+          {t('downloadAgain')}
+        </TermButton>
+      </footer>
+    </TermDialog>
+  )
+}
+
 export function Cinema() {
   const t = useTranslations('cinema')
+  const tr = useTranslations()
+  const zh = useLocale() === 'zh'
+  const reducedMotion = useReducedMotion()
   const items = usePhotos((s) => s.items)
-  const addFiles = usePhotos((s) => s.addFiles)
-  /** 工作台横幅模板（全局持久化）：放映室以"水印幻灯片"语义消费 */
+  const importing = usePhotos((s) => s.importing)
   const template = useSettings((s) => s.template)
-
-  const [phase, setPhase] = useState<Phase>('idle')
-  const [status, setStatus] = useState<PlaybackStatus | null>(null)
-  const [result, setResult] = useState<PlaybackResult | null>(null)
-  const [media, setMedia] = useState<ResolvedCinemaMedia | null>(null)
-  /** 片头/配乐启用开关（preferences store 持久化，默认均启用） */
+  const templateId = useSettings((s) => s.templateId)
+  const chooseTemplate = useSettings((s) => s.useTemplate)
   const mediaToggles = usePreferences((s) => s.cinemaMedia)
   const toggleMedia = usePreferences((s) => s.toggleCinemaMedia)
+  const [phase, setPhase] = useState<Phase>('idle')
+  const [result, setResult] = useState<Recording | null>(null)
+  const [media, setMedia] = useState<ResolvedCinemaMedia | null>(null)
   const [pickerOpen, setPickerOpen] = useState(false)
-  /** 片单（有序 id 数组：顺序即放映顺序；null = 未手挑） */
   const [picked, setPicked] = useState<string[] | null>(null)
-  /** 基准序开关：进放映室时片库已有照片（工作台带来 / 本会话导入过）默认关——
-      尊重既有的上传或工作台拖拽顺序；空库起片默认开（拍摄时间正序） */
-  const [sortByTime, setSortByTime] = useState(() => usePhotos.getState().items.length === 0)
-  /** 更换素材弹窗目标（本地文件 / https 直链合并弹窗；null = 关闭） */
-  const [mediaSlot, setMediaSlot] = useState<'intro' | 'music' | null>(null)
+  const [sortByTime, setSortByTime] = useState(
+    () => usePhotos.getState().items.length === 0 || usePhotos.getState().sortMode === 'captureTime'
+  )
+  const [mediaSlot, setMediaSlot] = useState<MediaSlot | null>(null)
   const [creditsOpen, setCreditsOpen] = useState(false)
-  const [notice, setNotice] = useState<string | null>(null)
+  const [notice, setNotice] = useState('')
   const [webglFailed, setWebglFailed] = useState(false)
   const [dragOver, setDragOver] = useState(false)
-
+  const [theater, setTheater] = useState(false)
+  const [muted, setMuted] = useState(false)
+  const [edit, setEdit] = useState<CinemaEditProfile>({
+    pace: 'standard',
+    transition: 'dissolve',
+    aspect: 'wide',
+    captions: true
+  })
+  const [replay, setReplay] = useState(false)
+  const [posterIndex, setPosterIndex] = useState(0)
+  const [player, setPlayer] = useState<CinemaEngine | null>(null)
+  const canvas = player?.canvas
+  const [loaded, setLoaded] = useState(false)
+  const [loadingReel, setLoadingReel] = useState(false)
+  const [codec, setCodec] = useState('')
   const engineRef = useRef<CinemaEngine | null>(null)
   const sceneRef = useRef<CinemaScene | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const hasSceneRef = useRef(false)
-  const mediaUrlsRef = useRef<string[]>([])
-  const endCreditRef = useRef('')
-  endCreditRef.current = t('film.endCredit')
-  const reducedMotion = useRef(
-    typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  )
+  const mediaRef = useRef<ResolvedCinemaMedia | null>(null)
+  const playback = useRef<AbortController | null>(null)
+  const reel = useRef<AbortController | null>(null)
+  const endCredit = useRef('')
+  endCredit.current = t('film.endCredit')
 
-  /* ── 引擎与媒体生命周期 ── */
+  const onSceneReady = useCallback((scene: CinemaScene | null) => {
+    sceneRef.current = scene
+    setWebglFailed(!scene)
+    setLoaded(true)
+  }, [])
+  const stop = useCallback(async () => {
+    const session = playback.current
+    if (!session || session.signal.aborted) return
+    session.abort()
+    sceneRef.current?.setProjecting(false)
+    sceneRef.current?.resetQueue()
+    await engineRef.current?.stop(false)
+    if (playback.current !== session) return
+    playback.current = null
+    setPhase('idle')
+  }, [])
+
+  const loadMedia = useCallback(async () => {
+    const engine = engineRef.current
+    const next = await resolveCinemaMedia()
+    if (!engine || engine !== engineRef.current) {
+      releaseMedia(next)
+      return
+    }
+    releaseMedia(mediaRef.current)
+    mediaRef.current = next
+    setMedia(next)
+  }, [])
 
   useEffect(() => {
     const engine = new CinemaEngine()
+    engineRef.current = engine
+    setPlayer(engine)
+    setCodec(
+      typeof MediaRecorder === 'undefined' ? '' : pickRecordingMime().ext === 'mp4' ? 'H.264' : 'WEBM'
+    )
     engine.onTick = (s) => {
-      setStatus(s)
-      // 片头/开场段 photoIndex=-1 不驱动队列（-1 的"谢幕散场"语义只属于
-      // onDone/停止——tick 里传会把整条队列在片头就提前散光）
-      if (s.photoIndex >= 0) sceneRef.current?.setActiveStrip(s.photoIndex)
+      if (playback.current?.signal.aborted) return
+      const scene = sceneRef.current
+      scene?.markScreenDirty()
+      if (s.photoIndex >= 0) scene?.setActiveStrip(s.photoIndex)
+    }
+    engine.onError = () => {
+      void stop()
+      setNotice('failed')
     }
     engine.onDone = (res) => {
+      if (!playback.current || playback.current.signal.aborted) return
+      playback.current = null
       sceneRef.current?.setProjecting(false)
       sceneRef.current?.setActiveStrip(-1)
-      setPhase('done')
-      setStatus(null)
-      // 幕面驻留 END 卡（小字署名随语言），不放完就黑屏
-      engineRef.current?.drawEndCard(endCreditRef.current)
+      engine.drawEndCard(endCredit.current)
       sceneRef.current?.markScreenDirty()
+      setPhase('done')
       if (res.blob) {
-        setResult(res)
-        const date = new Date()
-        const stamp = `${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, '0')}${String(date.getDate()).padStart(2, '0')}`
-        saveBlob(res.blob, `picseal-projection-${stamp}.${res.ext}`)
+        const stamp = new Date().toISOString().slice(0, 10).replaceAll('-', '')
+        const name = 'picseal-projection-' + stamp + '.' + res.ext
+        setResult({ blob: res.blob, name, duration: engine.duration })
+        saveBlob(res.blob, name)
+        setTheater(false)
       }
     }
-    engineRef.current = engine
-    // dev-only 验证钩子：帧泵 + 画布像素直读（截图表面/webview 挂起时的人工验收通道）
-    if (process.env.NODE_ENV === 'development') {
-      let sceneTime: number | null = null
-      const debugApi = {
-        engine: () => engineRef.current,
-        scene: () => sceneRef.current,
-        /** 场景归位并进入放映态（跳过卡住的开机仪式） */
-        prep: () => {
-          const scene = sceneRef.current
-          if (!scene) return false
-          if ((scene as unknown as { bootPhase: string }).bootPhase !== 'idle') {
-            ;(scene as unknown as { finishBoot: (snap: boolean) => void }).finishBoot(true)
-          }
-          scene.setProjecting(true)
-          sceneTime = null
-          return true
-        },
-        /** 按影片时间驱动引擎绘制并推进队列状态机（photoIndex 切换） */
-        drive: (t: number) => {
-          const engine = engineRef.current
-          const timeline = engine?.timelineSnapshot
-          if (!engine || !timeline) return null
-          const plan = frameAt(timeline, Math.max(0, t))
-          ;(engine as unknown as { draw: (t: number, plan: unknown) => void }).draw(t, plan)
-          const top = plan.layers[plan.layers.length - 1]
-          const index = top && top.seg.kind === 'photo' ? top.seg.index : -1
-          sceneRef.current?.setActiveStrip(index)
-          return { kind: top?.seg.kind ?? 'none', photoIndex: index, layers: plan.layers.length, fade: plan.fadeToBlack, finished: plan.finished }
-        },
-        /** 确定性步进场景（n 帧 × 1/60s，独立虚拟时钟） */
-        step: (n: number) => {
-          const scene = sceneRef.current as unknown as {
-            clock: { elapsedTime: number }
-            update: (dt: number, time: number) => void
-          } | null
-          if (!scene) return null
-          if (sceneTime === null) sceneTime = scene.clock.elapsedTime
-          for (let i = 0; i < Math.max(1, n); i += 1) {
-            sceneTime += 1 / 60
-            scene.update(1 / 60, sceneTime)
-          }
-          return sceneTime
-        },
-        /** 场景帧泵：渲染当前状态并返回画布 dataURL */
-        pump: () => {
-          const scene = sceneRef.current as unknown as {
-            composer: { render: () => void } | null
-            renderer: { render: (s: unknown, c: unknown) => void; domElement: HTMLCanvasElement }
-            scene: unknown
-            camera: unknown
-          } | null
-          if (!scene) return null
-          if (scene.composer) scene.composer.render()
-          else scene.renderer.render(scene.scene, scene.camera)
-          return scene.renderer.domElement.toDataURL('image/png')
-        }
-      }
-      ;(window as unknown as { __cinemaDebug?: unknown }).__cinemaDebug = debugApi
-    }
-    void resolveCinemaMedia().then((m) => {
-      mediaUrlsRef.current = m.objectUrls
-      setMedia(m)
-    })
+    void loadMedia()
     return () => {
+      playback.current?.abort()
+      playback.current = null
+      reel.current?.abort()
       engine.dispose()
       engineRef.current = null
-      for (const url of mediaUrlsRef.current) URL.revokeObjectURL(url)
-      mediaUrlsRef.current = []
+      releaseMedia(mediaRef.current)
+      mediaRef.current = null
     }
-  }, [])
+  }, [loadMedia, stop])
 
-  /* ── 选取三态与当前片单 ── */
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || document.querySelector('dialog[open],[role=listbox]')) return
+      if (theater) setTheater(false)
+      else if (phase !== 'recording') void stop()
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [theater, phase, stop])
 
   const selection = useMemo(
     () => selectPhotos(items, { order: sortByTime ? 'captureTime' : 'import' }),
     [items, sortByTime]
   )
-  /** 片单实体（保持 picked 的自定义顺序；id 可能在照片被移除后失效，静默过滤） */
-  const pickedItems = useMemo(() => {
-    if (!picked) return null
+  const activeItems = useMemo(() => {
+    if (!picked) return selection.status === 'insufficient' ? selection.sorted : selection.selected
     const byId = new Map(items.map((p) => [p.id, p]))
-    return picked.map((id) => byId.get(id)).filter((p): p is PhotoItem => Boolean(p))
-  }, [items, picked])
-  const activeItems = pickedItems ?? selection.selected
+    return picked.map((id) => byId.get(id)).filter((p): p is PhotoItem => !!p)
+  }, [items, picked, selection])
+  const insufficient = activeItems.length < CINEMA_MIN_PHOTOS
+  const busy = phase === 'preparing' || phase === 'running' || phase === 'recording'
+  // Capture-time ordering is only stable after the whole roll's EXIF is known.
+  const loading = loadingReel || importing || items.some((photo) => photo.metaStatus === 'pending')
+  const ready = !insufficient && !loading && !!media && loaded && !busy
 
-  /** 切换基准序：保留已选集合，片单按新基准序重排（不丢用户勾选） */
-  const toggleSortByTime = useCallback((v: boolean) => {
-    setSortByTime(v)
-    setPicked((prev) => {
-      if (!prev) return prev
-      const keep = new Set(prev)
-      const base = selectPhotos(usePhotos.getState().items, { order: v ? 'captureTime' : 'import' }).sorted
-      return base.filter((p) => keep.has(p.id)).map((p) => p.id)
-    })
-  }, [])
+  const proofs = useMemo(
+    () => (loading ? [] : activeItems.map((photo) => ({ id: photo.id, photo, template }))),
+    [activeItems, template, loading]
+  )
+  const thumbnails = useMiniPreviews(proofs)
+  const stripThumbs = useMemo(
+    () =>
+      activeItems.map((p) => ({
+        id: p.id,
+        url: thumbnails[p.id] || p.thumbUrl || ''
+      })),
+    [activeItems, thumbnails]
+  )
 
-  /** 选片器候选序：已有片单时片单在前、未选者按基准序垫底（重开弹窗不丢已排顺序） */
-  const pickerBase = useMemo(() => {
-    if (!pickedItems || !picked) return selection.sorted
-    const pickedSet = new Set(picked)
-    return [...pickedItems, ...selection.sorted.filter((p) => !pickedSet.has(p.id))]
-  }, [picked, pickedItems, selection])
-
-  const insufficient = selection.status === 'insufficient'
-  const over = selection.status === 'over'
-  const ready = !insufficient && activeItems.length >= CINEMA_MIN_PHOTOS
-
-  /* ── 队列缩略图：先以原片缩略即时上墙，再逐片换成水印小样（渐进升级） ── */
-
-  const [stripThumbs, setStripThumbs] = useState<Array<{ id: string; url: string }>>([])
-
+  const poster = activeItems[posterIndex]
   useEffect(() => {
-    const base = activeItems
-      .map((p) => ({ id: p.id, url: p.thumbUrl ?? '' }))
-      .filter((s) => s.url !== '')
-    setStripThumbs(base)
-    if (base.length === 0 || phase === 'preparing' || phase === 'running') return
-    let cancelled = false
-    void (async () => {
-      for (const photo of activeItems) {
-        if (cancelled) return
-        try {
-          const url = await renderMiniPreview(photo, template)
-          if (cancelled || !url) continue
-          setStripThumbs((prev) => prev.map((s) => (s.id === photo.id ? { id: s.id, url } : s)))
-        } catch {
-          /* 单片失败保留原片缩略 */
-        }
-      }
-    })()
-    return () => {
-      cancelled = true
-    }
-  }, [activeItems, template, phase])
-
-  /* ── 受映卡待机海报：首张的水印合成图完整内接（letterbox），失败回退原片封面。
-      done 阶段不覆盖——幕面驻留 FIN 卡 ── */
-
-  useEffect(() => {
-    if (activeItems.length === 0 || phase === 'preparing' || phase === 'running' || phase === 'done') return
-    const canvas = engineRef.current?.canvas
-    const first = activeItems[0]
-    if (!canvas || !first) return
-    let cancelled = false
-    const drawContain = (bmp: ImageBitmap) => {
-      const ctx = canvas.getContext('2d')
-      if (!ctx) return
-      ctx.fillStyle = '#07090d'
-      ctx.fillRect(0, 0, CINEMA_WIDTH, CINEMA_HEIGHT)
-      const scale = Math.min(CINEMA_WIDTH / bmp.width, CINEMA_HEIGHT / bmp.height)
-      const w = bmp.width * scale
-      const h = bmp.height * scale
-      ctx.drawImage(bmp, (CINEMA_WIDTH - w) / 2, (CINEMA_HEIGHT - h) / 2, w, h)
-    }
-    void (async () => {
-      try {
-        // 水印海报与放映同源：渲染池 preview（与引擎预渲染一致）
-        const res = await getRenderPool().run({
+    if (!poster || !canvas || phase !== 'idle' || poster.metaStatus === 'pending') return
+    const controller = new AbortController()
+    const { signal } = controller
+    const render = async () => {
+      const res = await getRenderPool().run(
+        {
           kind: 'preview',
-          file: first.file,
-          meta: first.meta ?? {},
+          file: poster.file,
+          meta: poster.meta ?? {},
           template,
           maxLongEdge: CINEMA_WIDTH
-        })
-        if (cancelled) return
-        if (res.ok && res.kind === 'preview') {
-          const bmp = await createImageBitmap(res.blob)
-          if (cancelled) {
-            bmp.close()
-            return
-          }
-          drawContain(bmp)
-          bmp.close()
-          sceneRef.current?.markScreenDirty()
-          return
-        }
-        throw new Error('watermark poster render failed')
-      } catch {
-        try {
-          const bmp = await createImageBitmap(first.file)
-          if (cancelled) {
-            bmp.close()
-            return
-          }
-          const ctx = canvas.getContext('2d')
-          if (ctx) {
-            const crop = coverCropRect(bmp.width, bmp.height, CINEMA_WIDTH, CINEMA_HEIGHT, 1, 0, 0)
-            ctx.drawImage(bmp, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, CINEMA_WIDTH, CINEMA_HEIGHT)
-          }
-          bmp.close()
-          sceneRef.current?.markScreenDirty()
-        } catch {
-          /* 海报失败保持画布原样 */
-        }
-      }
-    })()
-    return () => {
-      cancelled = true
-    }
-  }, [activeItems, phase, template])
-
-  /* ── 放映 / 录制 ── */
-
-  const run = useCallback(
-    async (record: boolean) => {
-      const engine = engineRef.current
-      if (!engine || !media) return
-      if (over && !picked) {
-        setPickerOpen(true)
-        setNotice(t('overLimit', { max: CINEMA_MAX_PHOTOS }))
-        return
-      }
-      setPhase('preparing')
-      setResult(null)
-      const texts = {
-        outroMain: t('film.outroMain'),
-        outroSub: summarizeSpan(activeItems),
-        outroCredit: 'PICSEAL PROJECTION ROOM'
-      }
+        },
+        signal
+      )
+      signal.throwIfAborted()
+      const bmp = await createImageBitmap(res.ok && res.kind === 'preview' ? res.blob : poster.file)
       try {
-        await engine.prepare(
+        if (signal.aborted) return
+        const ctx = canvas.getContext('2d')!
+        ctx.fillStyle = '#07090d'
+        ctx.fillRect(0, 0, canvas.width, canvas.height)
+        const scale = Math.min(canvas.width / bmp.width, canvas.height / bmp.height)
+        const w = bmp.width * scale,
+          h = bmp.height * scale
+        ctx.drawImage(bmp, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h)
+        sceneRef.current?.markScreenDirty()
+      } finally {
+        bmp.close()
+      }
+    }
+    void render().catch(() => {
+      if (!signal.aborted) setNotice('readFailed')
+    })
+    return () => controller.abort()
+  }, [poster, canvas, phase, template])
+
+  const run = async (record: boolean) => {
+    const engine = engineRef.current
+    if (!engine || !media || !ready || playback.current) return
+    if (selection.status === 'over' && !picked) {
+      setPickerOpen(true)
+      return
+    }
+    const session = new AbortController()
+    playback.current = session
+    const scene = sceneRef.current
+    setNotice('')
+    setPhase('preparing')
+    setPosterIndex(0)
+    try {
+      scene?.resetQueue()
+      await Promise.all([
+        engine.prepare(
           activeItems,
-          texts,
+          {
+            outroMain: t('film.outroMain'),
+            outroSub: summarizeSpan(activeItems),
+            outroCredit: 'PICSEAL PROJECTION ROOM'
+          },
           {
             introUrl: mediaToggles.intro ? media.introUrl : undefined,
             musicUrl: mediaToggles.music ? media.musicUrl : undefined
           },
-          { template }
-        )
-        sceneRef.current?.setStripSelection(new Set(activeItems.map((p) => p.id)))
-        // 谢幕消散后的队列整体重建（显影入场），再进入开机仪式
-        sceneRef.current?.resetQueue()
-        // 开机仪式：放映机居中 → 启动 → 归位 → 亮灯；resolve 后即刻上片
-        await sceneRef.current?.bootProjector()
-        sceneRef.current?.setProjecting(true)
-        setPhase('running')
-        await engine.play(record)
-      } catch (error) {
-        console.error('[picseal] 放映启动失败', error)
-        setPhase('idle')
-        sceneRef.current?.setProjecting(false)
+          { template, signal: session.signal, edit }
+        ),
+        scene?.bootProjector()
+      ])
+      if (session.signal.aborted) return
+      scene?.setProjecting(true)
+      await engine.play(record)
+      if (!session.signal.aborted) setPhase(record ? 'recording' : 'running')
+    } catch {
+      if (!session.signal.aborted) {
+        void stop()
+        setNotice('failed')
       }
-    },
-    [activeItems, media, mediaToggles, over, picked, t, template]
-  )
-
-  const stop = useCallback(async () => {
-    setPhase('idle')
-    setStatus(null)
-    sceneRef.current?.setProjecting(false)
-    // 中止 ≠ 谢幕：队列整体复位显影，货架恢复可浏览
-    sceneRef.current?.resetQueue()
-    await engineRef.current?.stop(false)
-  }, [])
-
-  /* ── 上传 / 导入 ── */
-
-  const onUpload = useCallback(
-    (files: FileList | null) => {
-      if (!files || files.length === 0) return
-      void addFiles(Array.from(files))
-    },
-    [addFiles]
-  )
-
-  const onDrop = useCallback(
-    (e: React.DragEvent) => {
-      e.preventDefault()
-      setDragOver(false)
-      onUpload(e.dataTransfer.files)
-    },
-    [onUpload]
-  )
-
-  /** 落盘 → 重新解析素材 → 上状态；失败上抛（弹窗靠它内联报错），成功出「素材已载入」提示 */
-  const importMediaStrict = useCallback(
-    async (key: string, blob: Blob) => {
-      await saveUserMedia(key, blob)
-      for (const url of mediaUrlsRef.current) URL.revokeObjectURL(url)
-      const next = await resolveCinemaMedia()
-      mediaUrlsRef.current = next.objectUrls
-      setMedia(next)
-      setNotice(t('media.loaded'))
-    },
-    [t]
-  )
-
-  useEffect(() => {
-    if (!notice) return
-    const timer = window.setTimeout(() => setNotice(null), 4200)
-    return () => window.clearTimeout(timer)
-  }, [notice])
-
-  const onSceneReady = useCallback((scene: CinemaScene | null) => {
-    if (scene) {
-      hasSceneRef.current = true
-      setWebglFailed(false)
-    } else if (!hasSceneRef.current) {
-      setWebglFailed(true)
     }
-    sceneRef.current = scene
-  }, [])
+  }
 
-  const recordingFormat = useMemo(() => {
-    if (typeof MediaRecorder === 'undefined') return { mime: '', ext: 'webm' as const }
-    return pickRecordingMime()
-  }, [])
+  const seek = (offset: number) => {
+    const engine = engineRef.current
+    if (!engine?.seek(offset)) return
+    const seg = engine.timelineSnapshot?.segments.findLast((s) => s.start <= offset)
+    sceneRef.current?.resetQueue(
+      seg?.kind === 'photo' ? seg.index : seg?.kind === 'outro' ? activeItems.length : 0
+    )
+  }
 
-  const busy = phase === 'preparing' || phase === 'running'
+  const jumpFrame = (index: number) => {
+    if (phase === 'idle') {
+      setPosterIndex(index)
+      return
+    }
+    if (phase !== 'running') return
+    const seg = engineRef.current?.timelineSnapshot?.segments.find(
+      (s) => s.kind === 'photo' && s.index === index
+    )
+    if (seg) seek(seg.start + 0.01)
+  }
+
+  const reset = () => {
+    setPhase('idle')
+    setPosterIndex(0)
+    setNotice('')
+    sceneRef.current?.resetQueue()
+  }
+
+  const ingest = async (files?: File[]) => {
+    if (loading || busy || reel.current || files?.length === 0) return
+    const source = new AbortController()
+    reel.current = source
+    setLoadingReel(true)
+    try {
+      const { added } = files
+        ? await usePhotos.getState().addFiles(files)
+        : await addRoll(20, source.signal)
+      if (source.signal.aborted) return
+      if (!added) throw new Error()
+      reset()
+      // A demo alongside a short personal roll screens only the 20 bundled frames.
+      setPicked(
+        files
+          ? null
+          : usePhotos
+              .getState()
+              .items.slice(-added)
+              .map((p) => p.id)
+      )
+      if (!files) setSortByTime(false)
+    } catch {
+      if (!source.signal.aborted) setNotice('readFailed')
+    } finally {
+      reel.current = null
+      if (!source.signal.aborted) setLoadingReel(false)
+    }
+  }
+  const importMediaStrict = async (key: string, blob: Blob) => {
+    await saveUserMedia(key, blob)
+    await loadMedia()
+    setNotice('media.loaded')
+  }
+  const builtin = BUILTIN_TEMPLATES.some((b) => b.id === templateId)
+  const count = String(activeItems.length).padStart(2, '0')
+  const sectionLabel = (cn: string, en: string) => (zh ? cn + ' / ' + en : en)
+  const controlsDisabled = loading || busy
 
   return (
     <div
-      className="flex h-dvh flex-col bg-page"
+      className="flex h-dvh flex-col overflow-hidden bg-page text-ink"
       onDragOver={(e) => {
-        if (items.length === 0) {
-          e.preventDefault()
-          setDragOver(true)
-        }
+        if (!e.dataTransfer.types.includes('Files')) return
+        e.preventDefault()
+        if (!controlsDisabled) setDragOver(true)
       }}
-      onDragLeave={() => setDragOver(false)}
-      onDrop={onDrop}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOver(false)
+      }}
+      onDrop={(e) => {
+        e.preventDefault()
+        setDragOver(false)
+        if (!controlsDisabled) void collectDroppedFiles(e.dataTransfer).then((files) => ingest(files))
+      }}
     >
-      {/* 顶栏 */}
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-line px-4">
-        <div className="flex items-baseline gap-3">
-          <Link
-            href="/studio"
-            className="flex h-[26px] items-center gap-1.5 border border-line px-2 text-[11px] tracking-[1px] text-muted transition-colors hover:border-ink hover:text-ink"
-          >
-            <ArrowLeft size={12} />
-            {t('back')}
+      {!theater && (
+        <header className="instrument-top flex h-14 shrink-0 items-center gap-4 border-b border-line px-4 lg:px-6">
+          <Link href="/" aria-label="PICSEAL">
+            <Wordmark className="text-[15px]" />
           </Link>
-          <span className="text-[15px] font-bold tracking-[3px]">PICSEAL</span>
-          <span className="hud-label hidden sm:inline">
-            {t('title')} / {t('titleEn')}
+          <span className="hidden items-center gap-3 border-l border-line pl-4 sm:flex">
+            <NikonZMark className="text-[16px]" />
+            <span className="hud-label">{sectionLabel(t('title'), t('titleEn'))}</span>
           </span>
-        </div>
-        <div className="flex items-center gap-5">
-          <BigCount value={activeItems.length} label="REELS" />
-          <div className="flex items-center gap-2">
+          <div className="ml-auto flex items-center gap-2">
             <ThemeToggle />
             <LangToggle />
-          </div>
-        </div>
-      </header>
-
-      <div className="flex min-h-0 flex-1">
-        {/* 放映厅舞台 */}
-        <main className="relative min-w-0 flex-1">
-          {items.length === 0 ? (
-            <div
-              className={clsx(
-                'absolute inset-0 z-40 flex flex-col items-center justify-center gap-4 transition-colors',
-                dragOver && 'bg-accent/5'
-              )}
+            <Link
+              href="/studio"
+              className="flex h-8 items-center gap-2 border border-line px-3 text-xs hover:border-line-strong"
+              aria-label={t('back')}
             >
-              <Film size={28} className="text-muted" strokeWidth={1.25} />
-              <div className="text-center">
-                <p className="text-[17px] font-semibold">{t('empty.title')}</p>
-                <p className="mt-2 max-w-[400px] px-6 text-[12px] leading-relaxed text-muted">
-                  {t('empty.hint', { min: CINEMA_MIN_PHOTOS })}
-                </p>
-              </div>
-              <TermButton variant="solid" className="h-9 px-4" onClick={() => fileInputRef.current?.click()}>
-                <Upload size={13} />
-                {t('empty.pick')}
-              </TermButton>
-              <p className="hud-label text-muted">{t('empty.drop')}</p>
-            </div>
-          ) : (
-            <CinemaStage
-              screenCanvas={engineRef.current?.canvas ?? null}
-              stripThumbs={stripThumbs}
-              status={status}
-              webglFailed={webglFailed}
-              onSceneReady={onSceneReady}
-              reducedMotion={reducedMotion.current}
-            />
+              <PanelsTopLeft size={14} />
+              <span className="hidden md:inline">{t('back')}</span>
+            </Link>
+          </div>
+        </header>
+      )}
+
+      <main data-theater={theater} className="projection-room min-h-0 flex-1">
+        <section aria-label={t('title')} className="relative min-h-0 min-w-0 bg-[#07111f]">
+          <CinemaStage
+            player={player}
+            stripThumbs={stripThumbs}
+            webglFailed={webglFailed}
+            onSceneReady={onSceneReady}
+            onStripClick={jumpFrame}
+            preparing={phase === 'preparing'}
+            theater={theater}
+            muted={muted}
+            onTheater={() => setTheater((v) => !v)}
+            onMute={() => {
+              engineRef.current?.setMonitorVolume(muted ? 1 : 0)
+              setMuted(!muted)
+            }}
+            onStop={() => void stop()}
+            onSeek={seek}
+            timeline={engineRef.current?.timelineSnapshot ?? null}
+            photos={activeItems}
+            codec={codec}
+            reducedMotion={!!reducedMotion}
+            posterIndex={posterIndex}
+            finished={phase === 'done'}
+            onPlay={ready ? () => void run(false) : undefined}
+          />
+          {notice && (
+            <button
+              role="alert"
+              onClick={() => setNotice('')}
+              className="absolute inset-x-8 bottom-24 z-30 mx-auto flex w-fit items-center gap-3 border border-line bg-panel px-4 py-3 text-[12px]"
+            >
+              {t(notice)}
+              <X size={14} />
+            </button>
           )}
+        </section>
+        {!theater && (
+          <aside className="projection-console flex min-h-0 min-w-0 flex-col border-line bg-page">
+            <div className="projection-scroll min-h-0 flex-1 overflow-y-auto">
+              <section className="px-5 pt-5 pb-4">
+                <div className="rule-heavy flex items-center justify-between pb-3">
+                  <h2 className="hud-label flex items-center gap-2">
+                    <span className="text-accent">01</span> {sectionLabel(t('reel.label'), 'REEL')}
+                  </h2>
+                  <span className="text-[11px] tabular-nums text-muted">
+                    {t('reel.count', { count: items.length })}
+                  </span>
+                </div>
+                <div className="flex items-center gap-4 py-4">
+                  <span className="text-[42px] leading-none font-light tabular-nums tracking-tight">
+                    {count}
+                    <small className="ml-1.5 text-[15px] text-muted">/ 48</small>
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="mb-2 flex justify-between text-[10px] tracking-[.12em] text-muted">
+                      <span>
+                        {insufficient
+                          ? t('needMore', { count: CINEMA_MIN_PHOTOS - activeItems.length })
+                          : 'FRAMES'}
+                      </span>
+                      <span className="text-accent">MIN 16</span>
+                    </div>
+                    <div aria-hidden className="flex h-3 gap-[2px]">
+                      {Array.from({ length: 48 }, (_, i) => (
+                        <i
+                          key={i}
+                          className={clsx(
+                            'flex-1',
+                            i === 15 && 'h-[16px]',
+                            i < activeItems.length ? 'bg-accent' : i === 15 ? 'bg-muted' : 'bg-line'
+                          )}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                </div>
+                {insufficient ? (
+                  <div className="grid gap-3">
+                    <button
+                      disabled={controlsDisabled}
+                      onClick={() => void ingest()}
+                      className="flex min-h-[68px] items-center gap-3.5 border border-accent bg-accent/10 px-4 text-left text-accent hover:bg-accent/20 disabled:opacity-50"
+                    >
+                      <Film size={24} strokeWidth={1.25} />
+                      <span className="flex flex-col gap-1">
+                        <strong className="text-[14px] font-semibold">
+                          {loading ? tr('common.loading') : t('roll')}
+                        </strong>
+                        <small className="text-[11px] tracking-wider text-ink">{t('demoHint')}</small>
+                      </span>
+                    </button>
+                    <TermButton
+                      disabled={controlsDisabled}
+                      onClick={() => fileInputRef.current?.click()}
+                      className="h-10"
+                    >
+                      <Plus size={15} />
+                      {t('empty.pick')}
+                    </TermButton>
+                    <p className="text-center text-[11px] text-muted">{t('empty.drop')}</p>
+                  </div>
+                ) : (
+                  <>
+                    <button
+                      className="mb-3 grid w-full grid-cols-5 border-y border-line py-1.5"
+                      onClick={() => setPickerOpen(true)}
+                      aria-label={t('picker.label')}
+                      disabled={controlsDisabled}
+                    >
+                      {activeItems.slice(0, 5).map((p, i) => (
+                        <span
+                          key={p.id}
+                          className="relative aspect-[.92] min-w-0 overflow-hidden border-r-2 border-page bg-stage"
+                        >
+                          {p.thumbUrl && (
+                            <img alt="" className="size-full object-cover" src={p.thumbUrl} />
+                          )}
+                          {i === 4 && (
+                            <span className="absolute inset-0 grid place-items-center bg-black/60 text-[12px] font-medium text-white">
+                              + {activeItems.length - 4}
+                            </span>
+                          )}
+                        </span>
+                      ))}
+                    </button>
+                    <div className="flex gap-2">
+                      <TermButton
+                        className="h-9 flex-1"
+                        onClick={() => setPickerOpen(true)}
+                        disabled={controlsDisabled}
+                      >
+                        <Grid2X2 size={13} />
+                        {t('pick')}
+                      </TermButton>
+                      <TermButton
+                        className="size-9 px-0"
+                        aria-label={t('empty.pick')}
+                        title={t('empty.pick')}
+                        onClick={() => fileInputRef.current?.click()}
+                        disabled={controlsDisabled}
+                      >
+                        <Plus size={16} />
+                      </TermButton>
+                    </div>
+                    {selection.status === 'over' && !picked && (
+                      <p className="mt-2 text-[11px] text-muted">
+                        {t('overLimit', { max: CINEMA_MAX_PHOTOS })}
+                      </p>
+                    )}
+                    {picked && (
+                      <button
+                        className="mt-2 block text-[10px] text-muted hover:text-ink"
+                        disabled={busy}
+                        onClick={() => {
+                          reset()
+                          setPicked(null)
+                        }}
+                      >
+                        {t('reel.reset')}
+                      </button>
+                    )}
+                  </>
+                )}
+              </section>
 
-          {notice ? (
-            <div className="absolute bottom-6 left-1/2 z-40 -translate-x-1/2 border border-line bg-panel px-4 py-2 text-[11px] text-ink" style={{ boxShadow: 'var(--shadow-pop)' }}>
-              {notice}
+              <section className="px-5 pt-2 pb-5">
+                <h2 className="hud-label rule-heavy mb-3 flex items-center gap-2 pb-3">
+                  <span className="text-accent">02</span>
+                  {sectionLabel(t('style'), 'FRAME STYLE')}
+                </h2>
+                <TermSelect
+                  className="h-10 w-full text-[12px]"
+                  value={templateId}
+                  label={t('style')}
+                  disabled={busy}
+                  onChange={(v) => {
+                    if (v !== templateId) {
+                      chooseTemplate(v)
+                      setPhase('idle')
+                      if (phase === 'done') sceneRef.current?.resetQueue()
+                    }
+                  }}
+                  options={[
+                    ...(!builtin ? [{ value: templateId, label: t('custom') }] : []),
+                    ...BUILTIN_TEMPLATES.map((b, i) => ({
+                      value: b.id,
+                      label: '0' + (i + 1) + '  /  ' + tr('templates.' + b.id + '.name')
+                    }))
+                  ]}
+                />
+              </section>
+              <section className="px-5 pt-2 pb-5">
+                <h2 className="hud-label rule-heavy mb-3 flex items-center gap-2 pb-3">
+                  <span className="text-accent">03</span>
+                  {sectionLabel(t('edit.label'), 'EDIT BAY')}
+                </h2>
+                <div className="grid gap-2">
+                  <TermSelect
+                    label={t('edit.pace')}
+                    value={edit.pace}
+                    disabled={busy}
+                    onChange={(value) =>
+                      setEdit((current) => ({ ...current, pace: value as CinemaEditProfile['pace'] }))
+                    }
+                    options={[
+                      { value: 'quiet', label: '01  /  ' + t('edit.quiet') },
+                      { value: 'standard', label: '02  /  ' + t('edit.standard') },
+                      { value: 'pulse', label: '03  /  ' + t('edit.pulse') }
+                    ]}
+                  />
+                  <TermSelect
+                    label={t('edit.transition')}
+                    value={edit.transition}
+                    disabled={busy}
+                    onChange={(value) =>
+                      setEdit((current) => ({
+                        ...current,
+                        transition: value as CinemaEditProfile['transition']
+                      }))
+                    }
+                    options={[
+                      { value: 'cut', label: 'CUT  /  ' + t('edit.cut') },
+                      { value: 'dissolve', label: 'DISSOLVE  /  ' + t('edit.dissolve') },
+                      { value: 'flash', label: 'FLASH  /  ' + t('edit.flash') }
+                    ]}
+                  />
+                  <TermSelect
+                    label={t('edit.aspect')}
+                    value={edit.aspect}
+                    disabled={busy}
+                    onChange={(value) =>
+                      setEdit((current) => ({ ...current, aspect: value as CinemaEditProfile['aspect'] }))
+                    }
+                    options={[
+                      { value: 'wide', label: '16:9  /  ' + t('edit.wide') },
+                      { value: 'square', label: '1:1  /  ' + t('edit.square') },
+                      { value: 'portrait', label: '9:16  /  ' + t('edit.portrait') }
+                    ]}
+                  />
+                  <button
+                    type="button"
+                    disabled={busy}
+                    aria-pressed={edit.captions}
+                    onClick={() => setEdit((current) => ({ ...current, captions: !current.captions }))}
+                    className="flex h-9 items-center justify-between border border-line px-2 text-[11px] hover:border-line-strong aria-pressed:border-accent aria-pressed:text-accent"
+                  >
+                    <span>{t('edit.captions')}</span>
+                    <span className="hud-label">{edit.captions ? 'ON' : 'OFF'}</span>
+                  </button>
+                </div>
+                <p className="mt-3 text-[10px] leading-relaxed text-muted">{t('edit.hint')}</p>
+              </section>
+              <section className="px-5 pt-2 pb-4">
+                <h2 className="hud-label rule-heavy mb-1 flex items-center gap-2 pb-3">
+                  <span className="text-accent">04</span>
+                  {sectionLabel(t('media.label'), 'MEDIA')}
+                  <button
+                    type="button"
+                    className="ml-auto text-[10px] tracking-normal text-muted hover:text-accent"
+                    onClick={() => setCreditsOpen(true)}
+                  >
+                    {t('media.credit')}
+                  </button>
+                </h2>
+                {(['intro', 'music'] as const).map((slot) => {
+                  const intro = slot === 'intro'
+                  const title = t(intro ? 'media.loadIntro' : 'media.loadMusic')
+                  const source = media ? (intro ? media.introUrl : media.musicUrl) : null
+                  const subtitle = source?.startsWith('blob:')
+                    ? t('media.local')
+                    : intro
+                      ? source
+                        ? t('media.introName')
+                        : t('media.introMissing')
+                      : media?.musicFallback
+                        ? 'Komiku / CC0'
+                        : t('media.musicMain')
+                  return (
+                    <div
+                      key={slot}
+                      className="flex min-h-[60px] items-center gap-3 border-b border-line py-2.5"
+                    >
+                      {intro ? (
+                        <Clapperboard size={16} strokeWidth={1.5} />
+                      ) : (
+                        <Music4 size={16} strokeWidth={1.5} />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[12px]">{t('media.' + slot)}</div>
+                        <p
+                          className="mt-1 truncate text-[10px] tracking-wide text-muted"
+                          title={subtitle}
+                        >
+                          {subtitle}
+                        </p>
+                      </div>
+                      <button
+                        className="grid size-7 place-items-center text-muted hover:text-ink"
+                        title={title}
+                        aria-label={title}
+                        disabled={busy}
+                        onClick={() => setMediaSlot(slot)}
+                      >
+                        <Upload size={14} />
+                      </button>
+                      <TermSwitch
+                        aria-label={t('media.' + slot)}
+                        checked={mediaToggles[slot] && !!source}
+                        onCheckedChange={() => toggleMedia(slot)}
+                        disabled={!source || busy}
+                      />
+                    </div>
+                  )
+                })}
+                <p className="mt-3 text-[10px] leading-relaxed text-muted">{t('media.creditNote')}</p>
+              </section>
             </div>
-          ) : null}
-        </main>
-
-        {/* 控制列 */}
-        <aside className="hidden w-[320px] shrink-0 flex-col overflow-y-auto border-l border-line bg-surface/40 md:flex">
-          <Panel label={t('projection.label')} labelEn={t('projection.labelEn')}>
-            <div className="mb-3 flex items-center justify-between text-[12px]">
-              <span className="flex items-center gap-2">
-                <StatusDot state={busy ? 'work' : ready ? 'ok' : 'idle'} />
-                <span className="text-muted">{t('projection.frames', { count: activeItems.length })}</span>
-              </span>
-              {insufficient ? (
-                <span className="text-[11px] text-accent">
-                  {t('needMore', { count: selection.missing })}
-                </span>
-              ) : null}
-            </div>
-
-            {insufficient ? (
-              <p className="border border-line px-3 py-2.5 text-[11px] leading-relaxed text-muted">
-                {t('needMoreLong', { count: selection.missing })}
-                <span className="mt-1 block hud-label">{t('needMoreEn')}</span>
-              </p>
-            ) : (
-              <div className="flex flex-col gap-2">
-                <TermButton variant="ghost" disabled={!ready || busy} onClick={() => void run(false)}>
-                  <Clapperboard size={13} />
-                  {t('preview')}
-                </TermButton>
-                <TermButton variant="solid" disabled={!ready || busy} onClick={() => void run(true)}>
-                  <Download size={13} />
-                  {t('record')}
-                </TermButton>
-                {busy ? (
-                  <TermButton variant="line" onClick={() => void stop()}>
-                    <Square size={11} />
+            <footer className="grid shrink-0 gap-2 border-t border-line bg-panel px-5 py-4">
+              <div className="flex items-center gap-2 pb-1 text-[10px] tabular-nums tracking-wider text-muted">
+                <StatusDot state={busy || loading ? 'work' : ready ? 'ok' : 'idle'} />
+                {loading ? tr('common.loading') : codec || 'PREVIEW'} / 1920 × 1080
+                <span className="ml-auto">30 FPS</span>
+              </div>
+              {busy ? (
+                <>
+                  {phase === 'recording' && <p className="text-[11px]">{t('recording')}</p>}
+                  <TermButton className="h-11" onClick={() => void stop()}>
+                    <Square size={14} className="fill-nikon stroke-nikon" />
                     {t('stop')}
                   </TermButton>
-                ) : null}
-                {phase === 'running' && status?.recording ? (
-                  <p className="text-[11px] leading-relaxed text-muted">{t('recording')}</p>
-                ) : null}
-              </div>
-            )}
-
-            {result?.blob ? (
-              <div className="mt-3 border border-line p-3">
-                <p className="hud-label mb-1.5">{t('done')}</p>
-                <p className="text-[11px] tabular-nums text-muted">
-                  {(result.blob.size / 1024 / 1024).toFixed(1)} MB · {result.ext.toUpperCase()} · 1920×1080
-                </p>
-                <TermButton
-                  variant="ghost"
-                  className="mt-2 w-full"
-                  onClick={() => {
-                    const date = new Date()
-                    const stamp = `${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, '0')}${String(date.getDate()).padStart(2, '0')}`
-                    saveBlob(result.blob!, `picseal-projection-${stamp}.${result.ext}`)
-                  }}
-                >
-                  <Download size={12} />
-                  {t('downloadAgain')}
-                </TermButton>
-                {result.ext === 'webm' ? (
-                  <p className="mt-2 text-[10px] leading-relaxed text-muted">{t('formatNote')}</p>
-                ) : null}
-              </div>
-            ) : null}
-          </Panel>
-
-          <Panel label={t('reel.label')} labelEn={t('reel.labelEn')}>
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between text-[11px] text-muted">
-                <span>{t('reel.count', { count: items.length })}</span>
-                <span className="tabular-nums">
-                  {CINEMA_MIN_PHOTOS}-{CINEMA_MAX_PHOTOS}
-                </span>
-              </div>
-              <TermButton
-                variant="ghost"
-                disabled={items.length === 0 || busy}
-                onClick={() => setPickerOpen(true)}
-              >
-                <Film size={13} />
-                {t('pick')}
-              </TermButton>
-              {over ? <p className="text-[11px] leading-relaxed text-muted">{t('overLimit', { max: CINEMA_MAX_PHOTOS })}</p> : null}
-              {picked ? (
-                <TermButton variant="line" disabled={busy} onClick={() => setPicked(null)}>
-                  {t('reel.reset')}
-                </TermButton>
-              ) : null}
-            </div>
-          </Panel>
-
-          <Panel label={t('media.label')} labelEn={t('media.labelEn')}>
-            <div className="flex flex-col gap-2.5 text-[11px]">
-              <div className="flex items-center justify-between gap-2">
-                <p className="flex min-w-0 items-center gap-2">
-                  <StatusDot state={media?.introUrl && mediaToggles.intro ? 'ok' : 'idle'} />
-                  <span className={clsx('truncate', media?.introUrl && mediaToggles.intro ? 'text-ink' : 'text-muted')}>
-                    {!mediaToggles.intro
-                      ? t('media.introDisabled')
-                      : media?.introUrl
-                        ? t('media.introReady')
-                        : t('media.introMissing')}
-                  </span>
-                </p>
-                <MediaSwitch on={mediaToggles.intro} onToggle={() => toggleMedia('intro')} />
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <p className="flex min-w-0 items-center gap-2">
-                  <StatusDot state={media && mediaToggles.music ? 'ok' : 'idle'} />
-                  <span className={clsx('truncate', media && mediaToggles.music ? 'text-ink' : 'text-muted')}>
-                    {!mediaToggles.music
-                      ? t('media.musicDisabled')
-                      : media?.musicFallback
-                        ? t('media.musicFallback')
-                        : t('media.musicMain')}
-                  </span>
-                </p>
-                <MediaSwitch on={mediaToggles.music} onToggle={() => toggleMedia('music')} />
-              </div>
-              {/* 更换素材：与 landing 更换背景音乐一致 —— 点击开合并弹窗（本地文件 / https 直链，校验失败内联提示） */}
-              <div className="mt-1 flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setMediaSlot('intro')}
-                  className="flex h-8 flex-1 items-center justify-center gap-1.5 border border-line text-[11px] text-muted transition-colors hover:border-ink hover:text-ink"
-                >
-                  <Upload size={11} />
-                  {t('media.loadIntro')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMediaSlot('music')}
-                  className="flex h-8 flex-1 items-center justify-center gap-1.5 border border-line text-[11px] text-muted transition-colors hover:border-ink hover:text-ink"
-                >
-                  <Music4 size={11} />
-                  {t('media.loadMusic')}
-                </button>
-              </div>
-              <p className="text-[10px] leading-relaxed text-muted">
-                {t('media.creditNote')}{' '}
-                <button
-                  type="button"
-                  onClick={() => setCreditsOpen(true)}
-                  className="underline underline-offset-2 transition-colors hover:text-ink"
-                >
-                  {t('media.credit')}
-                </button>
-              </p>
-            </div>
-          </Panel>
-        </aside>
-      </div>
-
-      {/* 移动端控制条（md 以下控制列隐藏，保留核心动作） */}
-      {items.length > 0 ? (
-        <footer className="flex items-center justify-between gap-2 border-t border-line px-4 py-2 md:hidden">
-          <span className="flex items-center gap-2 text-[11px] text-muted">
-            <StatusDot state={busy ? 'work' : ready ? 'ok' : 'idle'} />
-            {t('projection.frames', { count: activeItems.length })}
+                </>
+              ) : (
+                <>
+                  {result && (
+                    <>
+                      <div className="border-t border-line pt-2 text-[11px] tracking-wider tabular-nums">
+                        {recordingLabel(result)}
+                      </div>
+                      <div className="flex gap-2">
+                        <TermButton className="flex-1 text-accent" onClick={() => setReplay(true)}>
+                          <Film size={14} />
+                          {t('replay')}
+                        </TermButton>
+                        <TermButton
+                          onClick={() => saveBlob(result.blob, result.name)}
+                          title={t('downloadAgain')}
+                          aria-label={t('downloadAgain')}
+                        >
+                          <Download size={14} />
+                        </TermButton>
+                      </div>
+                    </>
+                  )}
+                  <div className="grid grid-cols-[1fr_1.2fr] gap-2">
+                    <TermButton disabled={!ready} className="h-11" onClick={() => void run(false)}>
+                      <Play size={14} />
+                      {t('preview')}
+                    </TermButton>
+                    <TermButton
+                      variant="solid"
+                      className="h-11 font-semibold"
+                      disabled={!ready || !codec}
+                      onClick={() => void run(true)}
+                    >
+                      <Disc size={16} className="text-nikon" />
+                      {t('record')}
+                    </TermButton>
+                  </div>
+                  {codec === 'WEBM' && <p className="text-[11px] text-muted">{t('formatNote')}</p>}
+                </>
+              )}
+            </footer>
+          </aside>
+        )}
+      </main>
+      {dragOver && (
+        <div className="pointer-events-none fixed inset-0 z-40 grid place-items-center bg-veil">
+          <span className="border border-dashed border-accent bg-panel px-12 py-6 text-sm">
+            {t('empty.drop')}
           </span>
-          <TermButton variant="solid" disabled={!ready || busy} onClick={() => void run(true)}>
-            <Download size={12} />
-            {t('record')}
-          </TermButton>
-        </footer>
-      ) : null}
-
+        </div>
+      )}
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif,image/tiff"
+        accept="image/*,.heic,.heif,.tif,.tiff"
         multiple
         hidden
-        onChange={(e) => onUpload(e.target.files)}
-      />
-
-      <PhotoPicker
-        key={pickerOpen ? 'open' : 'closed'}
-        open={pickerOpen}
-        onClose={() => setPickerOpen(false)}
-        items={pickerBase}
-        preselected={
-          picked
-            ? new Set(picked)
-            : new Set((over ? sampleEvenly(selection.sorted, CINEMA_MAX_PHOTOS) : selection.sorted).map((p) => p.id))
-        }
-        sortByTime={sortByTime}
-        onToggleSortByTime={toggleSortByTime}
-        onCustomized={() => setSortByTime(false)}
-        onConfirm={(ids) => {
-          setPicked(ids)
-          setPickerOpen(false)
+        onChange={(e) => {
+          void ingest(Array.from(e.target.files ?? []))
+          e.target.value = ''
         }}
       />
+      {replay && result && <Screening result={result} onClose={() => setReplay(false)} />}
+      {pickerOpen && (
+        <PhotoPicker
+          items={items}
+          initial={activeItems.map((p) => p.id)}
+          custom={!!picked && !sortByTime}
+          sortByTime={sortByTime}
+          onClose={() => setPickerOpen(false)}
+          onConfirm={(ids, byTime) => {
+            reset()
+            setPicked(ids)
+            setSortByTime(byTime)
+            setPickerOpen(false)
+          }}
+        />
+      )}
 
-      {/* 更换素材弹窗（开场视频 / 配乐共用：本地文件 + https 网络直链，错误内联提示） */}
       <RemoteMediaDialog
         key={mediaSlot ?? 'media-closed'}
         open={mediaSlot !== null}
@@ -684,36 +877,24 @@ export function Cinema() {
         titleEn={mediaSlot === 'music' ? t('media.dialogMusicTitleEn') : t('media.dialogIntroTitleEn')}
         onClose={() => setMediaSlot(null)}
         onImported={(blob) =>
-          importMediaStrict(mediaSlot === 'music' ? CINEMA_MEDIA_KEYS.music : CINEMA_MEDIA_KEYS.intro, blob)
+          importMediaStrict(
+            mediaSlot === 'music' ? CINEMA_MEDIA_KEYS.music : CINEMA_MEDIA_KEYS.intro,
+            blob
+          )
         }
         localFile={{
           accept: mediaSlot === 'music' ? 'audio/*' : 'video/mp4,video/quicktime',
           label: mediaSlot === 'music' ? t('media.localMusicPick') : t('media.localIntroPick'),
           onPick: (file) =>
-            importMediaStrict(mediaSlot === 'music' ? CINEMA_MEDIA_KEYS.music : CINEMA_MEDIA_KEYS.intro, file)
+            importMediaStrict(
+              mediaSlot === 'music' ? CINEMA_MEDIA_KEYS.music : CINEMA_MEDIA_KEYS.intro,
+              file
+            )
         }}
       />
 
       {/* 版权说明预览（站内渲染 markdown，取代新开裸链接） */}
       <CreditsDialog open={creditsOpen} onClose={() => setCreditsOpen(false)} />
     </div>
-  )
-}
-
-/** 素材启用开关：显示当前状态，点击切换（开/关） */
-function MediaSwitch({ on, onToggle }: { on: boolean; onToggle: () => void }) {
-  const t = useTranslations('cinema')
-  return (
-    <button
-      type="button"
-      aria-pressed={on}
-      onClick={onToggle}
-      className={clsx(
-        'shrink-0 border px-1.5 py-0.5 text-[10px] tracking-[1px] transition-colors',
-        on ? 'border-ink/50 text-ink hover:border-ink' : 'border-line text-muted hover:text-ink'
-      )}
-    >
-      {on ? t('media.on') : t('media.off')}
-    </button>
   )
 }

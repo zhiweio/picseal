@@ -7,6 +7,7 @@
  * 用法：
  *   pnpm sync:media            # dry-run，仅列出将要上传的对象与元数据
  *   pnpm sync:media --apply    # 实际上传（远端 ETag == 本地 MD5 时跳过）
+ *   pnpm sync:media --only assets/photo-case.glb  # 仅匹配指定本地文件，--only 可重复
  *
  * 缓存策略与 docs/media-cdn.md 一致：
  *   媒体文件 immutable 一年；manifest.json / CREDITS.md 走 no-cache 保新鲜。
@@ -18,6 +19,7 @@ import { readFileSync } from 'node:fs'
 import { readFile, readdir, stat } from 'node:fs/promises'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const PUBLIC = join(ROOT, 'public')
@@ -51,8 +53,15 @@ const CONTENT_TYPES = {
   '.txt': 'text/plain; charset=utf-8'
 }
 
-const apply = process.argv.includes('--apply')
-const force = process.argv.includes('--force')
+const {
+  values: { apply, force, only }
+} = parseArgs({
+  options: {
+    apply: { type: 'boolean' },
+    force: { type: 'boolean' },
+    only: { type: 'string', multiple: true }
+  }
+})
 
 /* ── 凭据：进程 env 优先，其次 .env.r2（本地私密文件，gitignore） ── */
 function loadEnvFile(path) {
@@ -118,6 +127,11 @@ const files = []
 for (const dir of SYNC_DIRS) {
   files.push(...(await walk(join(PUBLIC, dir))))
 }
+const paths = new Map(files.map((file) => [relative(PUBLIC, file).split('\\').join('/'), file]))
+const selected = new Set(only ?? paths.keys())
+for (const path of selected) {
+  if (!paths.has(path)) throw new Error(`Unknown media path: ${path}`)
+}
 
 function extOf(path) {
   const i = path.lastIndexOf('.')
@@ -160,9 +174,14 @@ async function uploadOne(job) {
 /* ── 主流程 ── */
 const jobs = []
 let totalBytes = 0
-for (const file of files) {
-  const key = relative(PUBLIC, file).split('\\').join('/')
+for (const path of selected) {
+  const file = paths.get(path)
   const buffer = await readFile(file)
+  // Preserve the previous production mesh. R2 keys ignore query strings.
+  const key =
+    path === 'assets/photo-case.glb'
+      ? `assets/photo-case.${createHash('sha256').update(buffer).digest('hex').slice(0, 12)}.glb`
+      : path
   const md5 = createHash('md5').update(buffer).digest('hex')
   const info = await stat(file)
   totalBytes += info.size
@@ -177,8 +196,13 @@ for (const file of files) {
   })
 }
 
-// 远端清单失败（网络/权限抖动）时退化为全量上传
-const remote = force ? new Map() : await remoteEtags().catch(() => new Map())
+// A scoped change needs a verified remote manifest. Never expand it to a full upload.
+const remote = force
+  ? new Map()
+  : await remoteEtags().catch((error) => {
+      if (only) throw error
+      return new Map()
+    })
 const pending = jobs.filter((j) => remote.get(j.key) !== j.md5)
 const unchanged = jobs.length - pending.length
 

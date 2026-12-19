@@ -17,7 +17,7 @@
     "openFrame": "查看档案",
     "heroTitle": "你的照片，配上它的出处",
     "heroSub": "相机品牌风格信息水印，在浏览器本地生成。照片不上传，批量处理，EXIF 完整保留。",
-    "browsableHint": "滚动巡览档案墙，点击查看单帧",
+    "browsableHint": "滚轮或方向键巡览 / 点击检视",
     "templatesTitle": "输出模板",
     "templatesSub": "八种排印布局，覆盖主流相机厂商水印美学",
     "localTitle": "本地处理",
@@ -31,8 +31,8 @@
     "footerDeploy": "自托管",
     "skipIntro": "跳过",
     "bgm": {
-      "sourceDefault": "BGM · Komiku (CC0)",
-      "sourceUser": "BGM · 自备音源",
+      "sourceDefault": "BGM / Komiku (CC0)",
+      "sourceUser": "BGM / 自备音源",
       "buttonHint": "更换背景音乐：本地文件或 https 直链，仅存本机浏览器",
       "title": "更换背景音乐",
       "titleEn": "BGM SOURCE",
@@ -77,13 +77,34 @@
       "encourage6En": "THE WALL AWAITS",
       "encourage7": "就差最后几格，去拍",
       "encourage7En": "A FEW FRAMES SHORT, GO SHOOT"
-    }
+    },
+    "using": "以此模板打开工作台",
+    "send": "带入工作台",
+    "architecture": "本地处理架构",
+    "ingest": "直通导入",
+    "ingestHint": "拖入照片或文件夹，或点击选图",
+    "brandCoverage": "相机厂牌",
+    "brandDesc": "按 EXIF 自动匹配厂牌标识和机型字形。",
+    "rail": "切至第 {n} 列",
+    "browse": "模板图鉴",
+    "inspect": "检视当前帧",
+    "touchHint": "左右轻扫切列 / 轻触检视",
+    "fallback": "当前设备使用静态预览，可在图鉴中切换模板。",
+    "sample": "内置样片",
+    "retry": "重新渲染",
+    "nextRow": "后一排",
+    "prevRow": "前一排",
+    "noOriginal": "档案馆仅保留了缩略图。请在工作台重新导入原片。",
+    "noSeal": "暂时无法生成水印，已保留原图。",
+    "enlarge": "放大检视样片",
+    "stamp": "检视并盖章",
+    "dossier": "单帧报告"
   },
   "studio": {
-    "title": "工作台",
+    "title": "暗房工作台 / STUDIO",
     "import": {
       "drop": "拖入照片",
-      "dropOr": "拖拽、粘贴或点击选择 —— 支持 JPG / PNG / WebP / ZIP 压缩包",
+      "dropOr": "拖拽、粘贴或点击选择照片 / 支持 ZIP 压缩包",
       "chooseFiles": "选择照片",
       "chooseFolder": "选择文件夹",
       "chooseZip": "选择压缩包",
@@ -93,7 +114,11 @@
       "parsing": "正在解析压缩包…",
       "zipTooLarge": "压缩包超过 2 GB，建议分批导入",
       "unsupported": "{name} 不是支持的图片格式",
-      "empty": "还没有照片"
+      "empty": "还没有照片",
+      "zipError": "无法读取压缩包 {name}",
+      "noImages": "未找到支持的照片",
+      "local": "照片仅在本机处理",
+      "paste": "粘贴"
     },
     "frame": {
       "counter": "FRAME",
@@ -107,7 +132,10 @@
       "exifOk": "已读取拍摄信息",
       "removedOne": "已移除 {name}",
       "removedMany": "已移除 {count} 张",
-      "undo": "撤销"
+      "undo": "撤销",
+      "orderHint": "拖动排序，点击照片调样",
+      "exifStatus": "拍摄信息",
+      "exifMissing": "缺少 EXIF"
     },
     "template": {
       "label": "输出模板",
@@ -126,7 +154,8 @@
       "show": "显示",
       "missing": "缺失字段",
       "missingDash": "显示 '-'",
-      "missingHide": "隐藏"
+      "missingHide": "隐藏",
+      "modelDate": "机型与时间"
     },
     "appearance": {
       "label": "样式",
@@ -168,7 +197,8 @@
       "advW500": "中等",
       "advW600": "半粗",
       "advW700": "粗体",
-      "advW800": "特粗"
+      "advW800": "特粗",
+      "inkSize": "墨迹高度"
     },
     "export": {
       "label": "输出",
@@ -183,8 +213,9 @@
       "namingOriginal": "原名",
       "namingDate": "拍摄时间",
       "namingIndex": "序号",
-      "downloadThis": "下载当前",
-      "batchRun": "以此配置处理全部 {count} 张"
+      "downloadThis": "下载当前帧",
+      "batchRun": "批量冲印全部 {count} 张",
+      "namingSequence": "日期 / 帧号 / 原名"
     },
     "preset": {
       "label": "预设",
@@ -199,7 +230,8 @@
       "builtin": "内置",
       "custom": "自定义",
       "delete": "删除",
-      "deleted": "已删除"
+      "deleted": "已删除",
+      "invalid": "无法读取此预设，请检查 JSON 文件。"
     },
     "queue": {
       "label": "批次",
@@ -210,7 +242,7 @@
       "start": "开始处理",
       "running": "处理中",
       "frame": "帧",
-      "done": "完成 {done} · 失败 {failed}",
+      "done": "完成 {done} / 失败 {failed}",
       "pause": "暂停",
       "resume": "继续",
       "cancel": "取消",
@@ -223,7 +255,15 @@
       "eta": "剩余约 {time}",
       "failedReason": "失败：{reason}",
       "viewResult": "查看结果",
-      "backToEdit": "返回调整"
+      "backToEdit": "返回调整",
+      "packError": "打包失败，请重试或单独下载。",
+      "restart": "新建批次",
+      "failed": "失败 {n} 张",
+      "cancelCount": "已取消 {n} 张",
+      "waiting": "正在读取拍摄信息",
+      "live": "冲印中",
+      "missingExif": "未能写回 EXIF",
+      "lights": "逐帧状态"
     },
     "compare": {
       "label": "对比",
@@ -237,21 +277,42 @@
     "theme": {
       "night": "夜",
       "day": "昼"
-    }
+    },
+    "roll": "载入内置光学样片卷",
+    "sheet": "印相表",
+    "clear": "清空队列",
+    "removeSelected": "移除所选 {n} 张",
+    "pin": "设为调样基准",
+    "backdrop": "舞台衬底",
+    "tabs": {
+      "preset": "模板",
+      "design": "排印",
+      "output": "规格"
+    },
+    "keys": "翻帧    [SPACE] 原片对比    [G] 印相表    [⌘S] 单张    [⌘↵] 批量",
+    "chamber": "暗房光学检视舱",
+    "slots": "槽位绑定",
+    "apply": "继续调样",
+    "zoomIn": "放大",
+    "zoomOut": "缩小",
+    "previewFailed": "无法预览，请检查文件或浏览器的格式支持。",
+    "controls": "调样控制台",
+    "openReference": "调样基准",
+    "saveError": "无法导出该帧，请检查图片后重试。"
   },
   "cinema": {
-    "title": "放映室",
-    "titleEn": "PROJECTION ROOM",
+    "title": "暗房影院",
+    "titleEn": "DARKROOM CINEMA",
     "back": "返回工作台",
-    "entryHint": "把你的作品剪成一部电影 / MAKE A FILM",
-    "needMore": "还差 {count} 张 · 继续加油",
+    "entryHint": "把照片剪成一场放映 / MAKE A SCREENING",
+    "needMore": "还差 {count} 张",
     "needMoreEn": "KEEP SHOOTING",
-    "needMoreLong": "还差 {count} 张照片才能开演。好电影值得多按几次快门 —— 继续加油。",
-    "overLimit": "为最佳放映节奏，最多 {max} 张参与剪辑（已按当前顺序等距预选，可手动调整）",
+    "needMoreLong": "再添加 {count} 张照片，或载入演示胶片卷。",
+    "overLimit": "每卷最多 {max} 张，已按当前顺序等距预选。可在灯箱中调整。",
     "preview": "预览放映",
     "record": "生成并下载",
     "stop": "停止",
-    "recording": "放映并录制中 · 请保持页面在前台，直到进度线走完",
+    "recording": "放映并录制中 / 请保持页面在前台，直到进度线走完",
     "done": "成片就绪",
     "downloadAgain": "再次下载",
     "formatNote": "当前浏览器不支持 MP4 录制，已回退 WebM（可用转码工具换封装）",
@@ -270,10 +331,10 @@
     "media": {
       "label": "素材",
       "labelEn": "MEDIA",
-      "introReady": "开场片段 · 白日梦想家（本地）",
-      "introMissing": "开场片段未就绪 · 将跳过",
-      "musicMain": "配乐 · Radical Face — Welcome Home（本地）",
-      "musicFallback": "配乐 · CC0 回退（Komiku）",
+      "introReady": "开场片段 / 白日梦想家（本地）",
+      "introMissing": "开场片段未就绪 / 将跳过",
+      "musicMain": "配乐 / PICSEAL 暗房原声 V2（本地）",
+      "musicFallback": "配乐 / PICSEAL 暗房原声 V2（本地）",
       "loadIntro": "载入开场视频",
       "loadMusic": "载入配乐",
       "localIntroPick": "选择本地视频文件",
@@ -285,25 +346,34 @@
       "on": "开",
       "off": "关",
       "introDisabled": "开场片段已停用",
-      "musicDisabled": "配乐已停用 · 静默放映",
+      "musicDisabled": "配乐已停用 / 静默放映",
       "credit": "版权说明",
       "creditTitleEn": "MEDIA CREDITS",
       "creditLoadFailed": "版权说明加载失败",
       "retry": "重试",
-      "creditNote": "素材来自网络，仅作演示，版权归原作者所有，侵删。",
-      "loaded": "素材已载入"
+      "creditNote": "演示素材的版权归原作者所有。如需移除，请联系我们。",
+      "loaded": "素材已载入",
+      "intro": "片头视频",
+      "music": "配乐",
+      "local": "我的导入文件",
+      "introName": "白日梦想家"
     },
     "picker": {
-      "label": "选片",
-      "labelEn": "SELECT FRAMES",
+      "label": "灯箱选片台",
+      "labelEn": "LIGHT TABLE",
       "count": "{count} / {max}",
       "hint": "勾选 {min}-{max} 张参与剪辑；拖拽缩略图可自定义放映顺序",
       "sortByTime": "按拍摄时间排序",
       "close": "关闭",
       "cancel": "取消",
       "confirm": "确认 {count} 张",
-      "orderNote": "成片按拍摄时间顺序放映 · 拖拽缩略图可自定义",
-      "orderNoteCustom": "成片按自定义顺序放映 · 重新开启时间排序可还原"
+      "orderNote": "成片按拍摄时间顺序放映 / 拖拽缩略图可自定义",
+      "orderNoteCustom": "成片按自定义顺序放映 / 重新开启时间排序可还原",
+      "every": "等距精选 24 张",
+      "fill": "等距填满 48 张",
+      "all": "全选",
+      "reset": "重置顺序",
+      "importOrder": "按导入顺序放映"
     },
     "film": {
       "outroMain": "FIN",
@@ -314,6 +384,41 @@
       "hint": "拖入或选择 {min} 张以上照片，配上开场与配乐，剪成一部尼康味的作品集电影",
       "pick": "选择照片",
       "drop": "或将照片拖放到此页"
+    },
+    "roll": "载入演示胶片卷",
+    "demoHint": "20 张样片即刻试映",
+    "style": "银幕装裱",
+    "custom": "工作台自定义",
+    "replay": "预览成片",
+    "theater": "沉浸暗房模式",
+    "mute": "静音监听",
+    "seek": "放映进度",
+    "failed": "放映启动失败，请检查开场视频或停用片头后重试",
+    "zoom": "滚轮检视银幕",
+    "phase": {
+      "standby": "待机",
+      "calibrating": "校准",
+      "projecting": "放映中",
+      "recording": "录制中",
+      "finished": "放映结束"
+    },
+    "readFailed": "无法载入照片，请重试",
+    "edit": {
+      "label": "剪辑台",
+      "pace": "节奏",
+      "quiet": "留白",
+      "standard": "标准",
+      "pulse": "脉冲",
+      "transition": "转场",
+      "cut": "硬切",
+      "dissolve": "柔溶",
+      "flash": "闪白",
+      "aspect": "发布画幅",
+      "wide": "影院横幅",
+      "square": "方形作品集",
+      "portrait": "竖屏发布",
+      "captions": "参数字幕",
+      "hint": "先定节奏，再决定转场和发布画幅。所有设置只作用于下一次预览或输出。"
     }
   },
   "templates": {
@@ -344,6 +449,10 @@
     "center-logo": {
       "name": "居中标识",
       "nameEn": "CENTER MARK"
+    },
+    "banner-night": {
+      "name": "夜幕横幅",
+      "nameEn": "NIGHT BANNER"
     }
   },
   "mediaUrl": {
@@ -353,7 +462,7 @@
     "urlLabelEn": "REMOTE URL",
     "placeholderAudio": "https://example.com/music.mp3",
     "placeholderVideo": "https://example.com/intro.mp4",
-    "hint": "仅支持 https:// 直链；素材在浏览器下载后只存本机（IndexedDB），不经过任何服务器。源站需允许跨域访问（CORS）。",
+    "hint": "请使用允许跨域访问（CORS）的 https:// 直链。浏览器从源站下载素材后保存在本机（IndexedDB）。",
     "import": "校验并导入",
     "importing": "校验下载中…",
     "cancel": "取消",
@@ -362,10 +471,10 @@
     "kindAudio": "音频",
     "kindVideo": "视频",
     "error": {
-      "invalidUrl": "链接格式无效，需要以 https:// 开头的直链",
+      "invalidUrl": "链接格式无效，请填写以 https:// 开头的直链",
       "unreachable": "无法访问该链接（网络错误，或源站不允许跨域访问 CORS）",
       "timeout": "连接超时，请重试",
-      "notFound": "资源不存在（404），请检查链接",
+      "notFound": "找不到资源（404），请检查链接",
       "serverError": "源服务器返回错误（HTTP {status}）",
       "badType": "该链接不是{kind}文件",
       "tooLarge": "文件超过 {limit} 大小上限",
@@ -377,9 +486,10 @@
     "close": "关闭",
     "confirm": "确认",
     "delete": "删除",
-    "loading": "加载中",
+    "loading": "正在载入",
     "error": "出错了",
     "unknown": "未知",
-    "notRecorded": "未记录"
+    "notRecorded": "未记录",
+    "readError": "未能载入照片，请重试"
   }
 }

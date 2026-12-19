@@ -17,7 +17,7 @@ export function GenDouyin() {
       <div style={{ padding: '60px 4px 0' }}>
         <Headline zh="你的照片，配上它的出处" en="PHOTO ARCHIVE TERMINAL" size={78} />
         <p style={{ margin: '22px 0 0', fontSize: 24, lineHeight: 1.7, color: 'var(--muted)', letterSpacing: '0.05em' }}>
-          相机品牌风格信息水印 · 浏览器本地生成 · 照片永不上传
+          相机品牌风格信息水印 / 浏览器本地生成 / 照片永不上传
         </p>
       </div>
       <PhotoSlot>
@@ -28,8 +28,8 @@ export function GenDouyin() {
         />
       </PhotoSlot>
       <div>
-        <FeatureRow index="01" zh="17 品牌模板 · 官方排版美学" en="OFFICIAL-STYLE LAYOUT" zhSize={24} density={1.3} />
-        <FeatureRow index="02" zh="批量流水线 · EXIF 完整保留" en="BATCH · EXIF PRESERVED" zhSize={24} density={1.3} />
+        <FeatureRow index="01" zh="17 品牌模板 / 官方排版美学" en="OFFICIAL-STYLE LAYOUT" zhSize={24} density={1.3} />
+        <FeatureRow index="02" zh="批量流水线 / EXIF 完整保留" en="BATCH / EXIF PRESERVED" zhSize={24} density={1.3} />
       </div>
       <div style={{ height: 34 }} />
       <BottomChrome density={1.3} />
@@ -51,7 +51,7 @@ export function NikDouyin() {
           红色仪式感
         </h1>
         <p style={{ margin: '22px 0 0', fontSize: 24, lineHeight: 1.7, color: 'var(--muted)', letterSpacing: '0.05em' }}>
-          官方字形复刻 Z 字红标 · 机身铭牌字标 · 放映室尼康 Z 特调
+          官方字形复刻 Z 字红标 / 机身铭牌字标 / 放映室尼康 Z 特调
         </p>
       </div>
       <PhotoSlot>
@@ -62,8 +62,8 @@ export function NikDouyin() {
         />
       </PhotoSlot>
       <div>
-        <FeatureRow index="01" zh="Z 字红标 · 官方双笔画 Z 字形" en="Z MARK · OFFICIAL GLYPH" accent={NIKON} zhSize={24} density={1.3} />
-        <FeatureRow index="02" zh="开源免费 · 在线即用" en="OPEN SOURCE · FREE" accent={NIKON} zhSize={24} density={1.3} />
+        <FeatureRow index="01" zh="Z 字红标 / 官方双笔画 Z 字形" en="Z MARK / OFFICIAL GLYPH" accent={NIKON} zhSize={24} density={1.3} />
+        <FeatureRow index="02" zh="开源免费 / 在线即用" en="OPEN SOURCE / FREE" accent={NIKON} zhSize={24} density={1.3} />
       </div>
       <div style={{ height: 34 }} />
       <BottomChrome accent={NIKON} density={1.3} />

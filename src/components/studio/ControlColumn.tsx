@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useTranslations } from 'next-intl'
+import { useTranslations, useLocale } from 'next-intl'
 import clsx from 'clsx'
 import { ChevronDown, Download, Plus, RotateCcw, Save, Trash2, Upload, X } from 'lucide-react'
 import {
@@ -10,16 +10,21 @@ import {
   SegmentedControl,
   TermButton,
   TermSlider,
+  TermSelect,
+  SwatchPicker,
+  CornerBrackets,
+  StatusDot,
   TermSwitch
 } from '@/components/ui/primitives'
 import { BUILTIN_TEMPLATES } from '@/core/templates/builtin'
 import { FONT_FAMILIES, FONT_GROUP_LABELS, getFontFamily } from '@/core/fonts/registry'
-import type { FieldSlot, SlotFontStyle, WatermarkTemplate } from '@/core/types'
+import type { FieldSlot, SlotFontStyle, WatermarkTemplate, OutputSettings } from '@/core/types'
 import { useSettings, type SavedPreset } from '@/stores/settings'
-import { usePhotos } from '@/stores/photos'
+import { usePhotos, photoDisplayOrder } from '@/stores/photos'
 import { getRenderPool } from '@/workers/pool'
-import { getResizeKernel } from '@/core/render/resize-kernel'
-import { renderMiniPreview, clearMiniCache } from '@/hooks/usePreview'
+import { getResizeKernel } from '@/lib/resize-kernel'
+import { useMiniPreviews } from '@/hooks/usePreview'
+import { outputName } from '@/core/output-name'
 import { saveBlob } from '@/lib/delivery'
 
 const TOKEN_OPTIONS = [
@@ -28,7 +33,8 @@ const TOKEN_OPTIONS = [
   { value: '$param', key: 'params' },
   { value: '$datetime', key: 'datetime' },
   { value: '$gps', key: 'gps' },
-  { value: '$brand', key: 'logo' }
+  { value: '$brand', key: 'logo' },
+  { value: '$model    $datetime', key: 'modelDate' }
 ] as const
 
 function slotToSelect(content: string): string {
@@ -36,45 +42,50 @@ function slotToSelect(content: string): string {
 }
 
 function SlotSelect({
+  code,
   slot,
   onChange
 }: {
+  code: string
   slot: FieldSlot
   onChange: (next: FieldSlot) => void
 }) {
   const t = useTranslations('studio')
   const mode = slotToSelect(slot.content)
+  const label =
+    code.length === 2 && /^[LR]/.test(code)
+      ? t('appearance.advSlot' + code)
+      : t('appearance.advRowN', { n: Number(code) })
   return (
-    <div className="flex items-center gap-2 py-1">
+    <div data-slot={code} className="flex min-w-0 flex-wrap items-center gap-2 py-1">
+      <span className="w-5 text-[10px] tracking-wider text-accent">{code}</span>
       <TermSwitch
+        aria-label={label + ' / ' + t('fields.show')}
         checked={slot.enabled}
         onCheckedChange={(v) => onChange({ ...slot, enabled: v })}
       />
-      <select
+      <TermSelect
+        label={label}
         value={mode}
-        onChange={(e) => {
-          const v = e.target.value
+        className="flex-1"
+        options={[
+          ...TOKEN_OPTIONS.map((o) => ({ value: o.value, label: t('fields.' + o.key) })),
+          { value: '__custom', label: t('fields.custom') }
+        ]}
+        onChange={(v) =>
           onChange({
             ...slot,
-            enabled: slot.enabled,
             content: v === '__custom' ? (slot.content.startsWith('$') ? '' : slot.content) : v
           })
-        }}
-        className="h-7 min-w-0 flex-1 border border-line bg-transparent px-1.5 text-[11px] text-ink outline-none"
-      >
-        {TOKEN_OPTIONS.map((o) => (
-          <option key={o.value} value={o.value}>
-            {t(`fields.${o.key}`)}
-          </option>
-        ))}
-        <option value="__custom">{t('fields.custom')}</option>
-      </select>
+        }
+      />
       {mode === '__custom' ? (
         <input
-          value={slot.content.startsWith('$') ? '' : slot.content}
+          aria-label={label + ' / ' + t('fields.custom')}
+          value={slot.content}
           onChange={(e) => onChange({ ...slot, enabled: slot.enabled, content: e.target.value })}
           placeholder={t('fields.custom')}
-          className="h-7 w-24 border border-line bg-transparent px-1.5 text-[11px] outline-none focus:border-accent"
+          className="h-8 w-full border border-line bg-transparent px-1.5 text-[11px] outline-none focus:border-accent"
         />
       ) : null}
     </div>
@@ -93,26 +104,31 @@ function FontSelect({
   allowInherit?: boolean
   inheritLabel?: string
 }) {
+  const locale = useLocale()
   const groups = Object.keys(FONT_GROUP_LABELS) as Array<keyof typeof FONT_GROUP_LABELS>
+  const t = useTranslations('studio')
   return (
-    <select
+    <TermSelect
+      label={t('appearance.font')}
       value={value}
-      onChange={(e) => onChange(e.target.value)}
-      className="h-7 min-w-0 flex-1 border border-line bg-transparent px-1.5 text-[11px] outline-none"
-    >
-      {allowInherit ? <option value="">{inheritLabel}</option> : null}
-      {groups.map((group) => (
-        <optgroup key={group} label={`${FONT_GROUP_LABELS[group].zh} / ${FONT_GROUP_LABELS[group].en}`}>
-          {Object.values(FONT_FAMILIES)
+      className="flex-1"
+      onChange={onChange}
+      options={[
+        ...(allowInherit ? [{ value: '', label: inheritLabel ?? t('appearance.advInherit') }] : []),
+        ...groups.flatMap((group) =>
+          Object.values(FONT_FAMILIES)
             .filter((f) => f.group === group)
-            .map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.name}
-              </option>
-            ))}
-        </optgroup>
-      ))}
-    </select>
+            .map((f) => ({
+              value: f.id,
+              label: f.name,
+              group:
+                locale === 'zh'
+                  ? FONT_GROUP_LABELS[group].zh + ' / ' + FONT_GROUP_LABELS[group].en
+                  : FONT_GROUP_LABELS[group].en
+            }))
+        )
+      ]}
+    />
   )
 }
 
@@ -137,8 +153,7 @@ const ADV_WEIGHT_KEYS: Record<number, string> = {
   800: 'advW800'
 }
 
-const hasStyleOverride = (style?: SlotFontStyle): boolean =>
-  !!style && Object.keys(style).length > 0
+const hasStyleOverride = (style?: SlotFontStyle): boolean => !!style && Object.keys(style).length > 0
 
 function SlotStyleBlock({ entry, template }: { entry: SlotEntry; template: WatermarkTemplate }) {
   const t = useTranslations('studio')
@@ -197,6 +212,7 @@ function SlotStyleBlock({ entry, template }: { entry: SlotEntry; template: Water
       <Row label={t('appearance.advSize')}>
         <div className="w-32">
           <TermSlider
+            reset={1}
             value={style?.scale ?? 1}
             min={0.5}
             max={2}
@@ -207,18 +223,16 @@ function SlotStyleBlock({ entry, template }: { entry: SlotEntry; template: Water
         </div>
       </Row>
       <Row label={t('appearance.advWeight')}>
-        <select
+        <TermSelect
+          label={t('appearance.advWeight')}
           value={style?.weight ?? ''}
-          onChange={(e) => patchStyle({ weight: e.target.value ? Number(e.target.value) : undefined })}
-          className="h-7 w-36 border border-line bg-transparent px-1.5 text-[11px] outline-none"
-        >
-          <option value="">{t('appearance.advInherit')}</option>
-          {effDef.weights.map((w) => (
-            <option key={w} value={w}>
-              {weightLabel(w)}
-            </option>
-          ))}
-        </select>
+          className="w-36"
+          options={[
+            { value: '', label: t('appearance.advInherit') },
+            ...effDef.weights.map((w) => ({ value: w, label: weightLabel(w) }))
+          ]}
+          onChange={(v) => patchStyle({ weight: v ? Number(v) : undefined })}
+        />
       </Row>
       <Row label={t('appearance.advItalic')}>
         <TermSwitch
@@ -240,26 +254,11 @@ function SlotStyleBlock({ entry, template }: { entry: SlotEntry; template: Water
           >
             <span className="absolute left-1/2 top-1/2 h-[1px] w-[22px] -translate-x-1/2 -translate-y-1/2 rotate-45 bg-line" />
           </button>
-          {ADV_PRESET_COLORS.map((c) => (
-            <button
-              key={c}
-              type="button"
-              aria-label={c}
-              onClick={() => patchStyle({ color: c })}
-              className={clsx(
-                'h-4 w-4 border',
-                style?.color?.toUpperCase() === c ? 'border-accent' : 'border-line'
-              )}
-              style={{ background: c }}
-            />
-          ))}
-          <input
-            type="color"
-            aria-label={t('appearance.advCustom')}
-            title={t('appearance.advCustom')}
+          <SwatchPicker
+            colors={ADV_PRESET_COLORS}
             value={style?.color ?? '#000000'}
-            onChange={(e) => patchStyle({ color: e.target.value })}
-            className="h-4 w-4 cursor-pointer border border-line bg-transparent p-0"
+            label={t('appearance.advCustom')}
+            onChange={(color) => patchStyle({ color })}
           />
         </div>
       </Row>
@@ -394,7 +393,7 @@ function AdvancedFontSection() {
 }
 
 /** 输出模板列表：内置 8 款 + 自定义预设，带当前照片实时小样 */
-function TemplatePanel({ onClearEdit }: { onClearEdit: () => void }) {
+function TemplatePanel() {
   const t = useTranslations('studio')
   const tr = useTranslations()
   const templateId = useSettings((s) => s.templateId)
@@ -402,37 +401,35 @@ function TemplatePanel({ onClearEdit }: { onClearEdit: () => void }) {
   const useTemplate = useSettings((s) => s.useTemplate)
   const presets = useSettings((s) => s.presets)
   const items = usePhotos((s) => s.items)
-  const currentId = usePhotos((s) => s.currentId)
-  const photo = items.find((p) => p.id === currentId)
-  const [minis, setMinis] = useState<Record<string, string>>({})
-
-  useEffect(() => {
-    clearMiniCache()
-    setMinis({})
-    if (!photo) return
-    let cancelled = false
-    void (async () => {
-      for (const builtin of BUILTIN_TEMPLATES) {
-        const url = await renderMiniPreview(photo, builtin)
-        if (cancelled) return
-        if (url) setMinis((m) => ({ ...m, [builtin.id]: url }))
-      }
-      for (const preset of presets) {
-        const url = await renderMiniPreview(photo, preset.template)
-        if (cancelled) return
-        if (url) setMinis((m) => ({ ...m, [preset.id]: url }))
-      }
-    })()
-    return () => {
-      cancelled = true
-    }
-  }, [photo, presets])
-
+  const sampleId = usePhotos((s) => s.sampleId)
+  const sortMode = usePhotos((s) => s.sortMode)
+  const photo = items.find((item) => item.id === sampleId) ?? items[0]
+  const proofs = useMemo(
+    () =>
+      photo
+        ? [
+            ...BUILTIN_TEMPLATES.map((b) => ({ id: b.id, photo, template: b })),
+            ...presets.map((p) => ({ id: p.id, photo, template: p.template }))
+          ]
+        : [],
+    [photo, presets]
+  )
+  const minis = useMiniPreviews(proofs)
   const edited = templateId === ''
 
   return (
-    <Panel label={t('template.label')} labelEn={t('template.labelEn')}>
-      <ul className="flex flex-col">
+    <Panel
+      label={t('template.label')}
+      labelEn={t('template.labelEn')}
+      action={
+        photo && (
+          <span title={t('openReference') + ' / ' + photo.name} className="hud-label text-[9px]">
+            REF {String(photoDisplayOrder({ items, sortMode }).indexOf(photo) + 1).padStart(3, '0')}
+          </span>
+        )
+      }
+    >
+      <ul className="grid grid-cols-2 gap-2">
         {BUILTIN_TEMPLATES.map((builtin) => (
           <TemplateRow
             key={builtin.id}
@@ -443,12 +440,11 @@ function TemplatePanel({ onClearEdit }: { onClearEdit: () => void }) {
             active={templateId === builtin.id}
             onClick={() => {
               useTemplate(builtin.id)
-              onClearEdit()
             }}
           />
         ))}
         {presets.length > 0 ? (
-          <li className="pb-1 pt-2">
+          <li className="col-span-2 pb-1 pt-2">
             <span className="hud-label text-[9px]">{t('preset.custom')}</span>
           </li>
         ) : null}
@@ -462,14 +458,13 @@ function TemplatePanel({ onClearEdit }: { onClearEdit: () => void }) {
             active={templateId === preset.id}
             onClick={() => {
               useTemplate(preset.id)
-              onClearEdit()
             }}
           />
         ))}
       </ul>
       {edited ? (
         <p className="mt-2 border-l-2 border-accent pl-2 text-[10px] text-muted">
-          {t('preset.custom')} · {template.id}
+          {t('preset.custom')} / {template.id}
         </p>
       ) : null}
     </Panel>
@@ -491,41 +486,84 @@ function TemplateRow({
   active: boolean
   onClick: () => void
 }) {
+  const number = BUILTIN_TEMPLATES.findIndex((p) => p.id === id) + 1
   return (
-    <li>
+    <li className="min-w-0">
       <button
-        type="button"
-        onClick={onClick}
         data-template-id={id}
-        className={clsx(
-          'group flex w-full items-center gap-3 py-1.5 pl-2 pr-1 text-left transition-colors',
-          active ? 'bg-ink/5' : 'hover:bg-ink/5'
-        )}
+        aria-pressed={active}
+        type="button"
+        title={nameEn}
+        onClick={onClick}
+        className="group relative block w-full border border-line bg-stage p-1.5 transition-colors hover:border-line-strong aria-pressed:border-accent aria-pressed:bg-surface-hi"
       >
-        <span
-          className={clsx(
-            'h-6 w-[2px] shrink-0 transition-all',
-            active ? 'bg-accent' : 'bg-transparent group-hover:bg-line'
-          )}
-        />
-        <span className="h-9 w-12 shrink-0 overflow-hidden bg-stage">
-          {thumb ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={thumb} alt={name} className="h-full w-full object-cover" />
+        <div className="preset-window">
+          {thumb === '' ? (
+            <StatusDot state="fail" />
+          ) : thumb ? (
+            <img className="h-full w-full object-contain" alt="" src={thumb} />
           ) : (
-            <span className="block h-full w-full animate-pulse bg-line/50" />
+            <StatusDot state="work" />
           )}
+        </div>
+        <span className="mt-1.5 flex items-center gap-2 text-[11px]">
+          <span className="text-[9px] tabular-nums text-muted">{number ? '0' + number : 'P'}</span>
+          <span className="truncate">{name}</span>
         </span>
-        <span className="min-w-0">
-          <span className={clsx('block truncate text-[12px]', active ? 'text-ink' : 'text-muted group-hover:text-ink')}>
-            {name}
-          </span>
-          <span className="block truncate text-[9px] tracking-[1.5px] text-muted/70">
-            {nameEn}
-          </span>
-        </span>
+        {active && <CornerBrackets size={6} stroke={2} active offset={1} />}
       </button>
     </li>
+  )
+}
+
+function SlotMap({ template: m }: { template: WatermarkTemplate }) {
+  const t = useTranslations('studio')
+  const banner = m.layout === 'banner' || (m.layout === 'card' && m.canvas.mount !== 'blur')
+  const slots = banner
+    ? [m.banner.leftTop, m.banner.rightTop, m.banner.leftBottom, m.banner.rightBottom]
+    : m.layout === 'corner'
+      ? m.corner.lines
+      : m.layout === 'center-logo'
+        ? [{ content: '$brand', enabled: true }]
+        : [m.center.title, m.center.caption]
+  return (
+    <div className="mb-3 border border-line" data-map>
+      <div className="flex justify-between bg-stage px-2 py-2 text-[10px] tracking-wider text-muted">
+        {t('slots')}
+        <span>{m.layout.toUpperCase()}</span>
+      </div>
+      <div className={clsx('grid gap-px bg-line', banner && 'grid-cols-2')}>
+        {slots.map((slot, i) => {
+          const token = TOKEN_OPTIONS.find((o) => o.value === slot.content)
+          const code = banner ? ['LT', 'RT', 'LB', 'RB'][i] : String(i + 1).padStart(2, '0')
+          return (
+            <button
+              type="button"
+              key={i}
+              disabled={m.layout === 'center-logo'}
+              onClick={(event) => {
+                event.currentTarget
+                  .closest('section')
+                  ?.querySelector<HTMLElement>('[data-slot="' + code + '"] [role=combobox]')
+                  ?.focus()
+              }}
+              className={clsx(
+                'truncate bg-surface px-2 py-2 text-left text-[10px] enabled:hover:bg-surface-hi',
+                slot.enabled ? 'text-ink' : 'text-muted line-through'
+              )}
+            >
+              <span className="mr-2 text-accent">{code}</span>
+              {token ? t('fields.' + token.key) : slot.content || t('fields.custom')}
+            </button>
+          )
+        })}
+        {banner && (
+          <div className="col-span-2 bg-surface px-2 py-1 text-center text-[10px] tracking-widest text-muted">
+            LOGO / {m.banner.logo.enabled ? m.banner.logo.position.toUpperCase() : 'OFF'}
+          </div>
+        )}
+      </div>
+    </div>
   )
 }
 
@@ -537,6 +575,7 @@ function FieldsPanel() {
 
   return (
     <Panel label={t('fields.label')} labelEn={t('fields.labelEn')}>
+      <SlotMap template={template} />
       <Row label={t('fields.missing')}>
         <SegmentedControl
           options={[
@@ -547,37 +586,45 @@ function FieldsPanel() {
           onChange={(v) => update((d) => void (d.fieldPolicy = v as 'dash' | 'hide'))}
         />
       </Row>
-      {template.layout === 'banner' || (template.layout === 'card' && template.canvas.mount !== 'blur') ? (
+      {template.layout === 'banner' ||
+      (template.layout === 'card' && template.canvas.mount !== 'blur') ? (
         <>
           <SlotSelect
+            code="LT"
             slot={template.banner.leftTop}
             onChange={(s) => update((d) => void (d.banner.leftTop = s))}
           />
           <SlotSelect
+            code="LB"
             slot={template.banner.leftBottom}
             onChange={(s) => update((d) => void (d.banner.leftBottom = s))}
           />
           <SlotSelect
+            code="RT"
             slot={template.banner.rightTop}
             onChange={(s) => update((d) => void (d.banner.rightTop = s))}
           />
           <SlotSelect
+            code="RB"
             slot={template.banner.rightBottom}
             onChange={(s) => update((d) => void (d.banner.rightBottom = s))}
           />
           <Row label={t('fields.logo')}>
             <div className="flex items-center gap-2">
-              <select
+              <TermSelect
+                label={t('fields.logo')}
                 value={template.banner.logo.position}
-                onChange={(e) =>
-                  update((d) => void (d.banner.logo.position = e.target.value as 'left' | 'right'))
-                }
                 disabled={!template.banner.logo.enabled}
-                className="h-7 border border-line bg-transparent px-1.5 text-[11px] outline-none disabled:opacity-40"
-              >
-                <option value="left">L</option>
-                <option value="right">R</option>
-              </select>
+                options={[
+                  { value: 'left', label: 'L' },
+                  { value: 'right', label: 'R' }
+                ]}
+                onChange={(v) =>
+                  update((d) => {
+                    d.banner.logo.position = v === 'left' ? 'left' : 'right'
+                  })
+                }
+              />
               <TermSwitch
                 checked={template.banner.logo.enabled}
                 onCheckedChange={(v) => update((d) => void (d.banner.logo.enabled = v))}
@@ -590,32 +637,34 @@ function FieldsPanel() {
       {template.layout === 'card' && template.canvas.mount === 'blur' ? (
         <>
           <SlotSelect
+            code="01"
             slot={template.center.title}
             onChange={(s) => update((d) => void (d.center.title = s))}
           />
           <SlotSelect
+            code="02"
             slot={template.center.caption}
             onChange={(s) => update((d) => void (d.center.caption = s))}
           />
         </>
       ) : null}
 
-      {template.layout === 'corner' ? (
-        template.corner.lines.map((line, i) => (
-          <SlotSelect
-            key={i}
-            slot={line}
-            onChange={(s) => update((d) => void (d.corner.lines[i] = s))}
-          />
-        ))
-      ) : null}
-
+      {template.layout === 'corner'
+        ? template.corner.lines.map((line, i) => (
+            <SlotSelect
+              key={i}
+              code={String(i + 1).padStart(2, '0')}
+              slot={line}
+              onChange={(s) => update((d) => void (d.corner.lines[i] = s))}
+            />
+          ))
+        : null}
     </Panel>
   )
 }
 
 const ASPECT_OPTIONS = [
-  { value: '', label: '原始' },
+  { value: '', label: '' },
   { value: '4:5', label: '4:5' },
   { value: '3:4', label: '3:4' },
   { value: '1:1', label: '1:1' },
@@ -624,6 +673,9 @@ const ASPECT_OPTIONS = [
 ] as const
 
 function AppearancePanel() {
+  const defaults = useSettings(
+    (s) => BUILTIN_TEMPLATES.find((b) => b.id === s.template.id) ?? s.template
+  )
   const t = useTranslations('studio')
   const template = useSettings((s) => s.template)
   const update = useSettings((s) => s.update)
@@ -639,6 +691,7 @@ function AppearancePanel() {
       <Row label={t('appearance.scale')}>
         <div className="w-36">
           <TermSlider
+            reset={defaults.typography.scale}
             value={template.typography.scale}
             min={0.6}
             max={1.4}
@@ -651,10 +704,12 @@ function AppearancePanel() {
 
       <AdvancedFontSection />
 
-      {template.layout === 'banner' || (template.layout === 'card' && template.canvas.mount !== 'blur') ? (
+      {template.layout === 'banner' ||
+      (template.layout === 'card' && template.canvas.mount !== 'blur') ? (
         <Row label={t('appearance.bannerHeight')}>
           <div className="w-36">
             <TermSlider
+              reset={defaults.banner.heightRatio}
               value={template.banner.heightRatio}
               min={0.05}
               max={0.16}
@@ -666,7 +721,8 @@ function AppearancePanel() {
         </Row>
       ) : null}
 
-      {template.layout === 'banner' || (template.layout === 'card' && template.canvas.mount !== 'blur') ? (
+      {template.layout === 'banner' ||
+      (template.layout === 'card' && template.canvas.mount !== 'blur') ? (
         <>
           <Row label={t('appearance.rightAlign')}>
             <SegmentedControl
@@ -679,21 +735,20 @@ function AppearancePanel() {
             />
           </Row>
           <Row label={t('appearance.bannerColor')}>
-            <div className="flex gap-1.5">
-              {['#ffffff', '#111111', '#f5f0e6'].map((color) => (
-                <button
-                  key={color}
-                  type="button"
-                  aria-label={color}
-                  onClick={() => update((d) => void (d.banner.bgColor = color))}
-                  className={clsx(
-                    'h-4 w-4 border',
-                    template.banner.bgColor === color ? 'border-accent' : 'border-line'
-                  )}
-                  style={{ background: color }}
-                />
-              ))}
-            </div>
+            <SwatchPicker
+              label={t('appearance.bannerColor')}
+              colors={['#ffffff', '#111111', '#f5f0e6', '#101721']}
+              value={template.banner.bgColor}
+              onChange={(color) =>
+                update((d) => {
+                  d.banner.bgColor = color
+                  const [r, g, b] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16))
+                  const dark = r! * 0.299 + g! * 0.587 + b! * 0.114 < 140
+                  d.banner.textColor = dark ? '#f3f0e9' : '#111111'
+                  d.banner.subColor = dark ? '#c6ced6' : '#242424'
+                })
+              }
+            />
           </Row>
         </>
       ) : null}
@@ -703,6 +758,7 @@ function AppearancePanel() {
           <Row label={t('appearance.margin')}>
             <div className="w-36">
               <TermSlider
+                reset={defaults.canvas.margin}
                 value={template.canvas.mount === 'blur' ? 0 : template.canvas.margin}
                 min={0}
                 max={0.1}
@@ -716,6 +772,7 @@ function AppearancePanel() {
           <Row label={t('appearance.cornerRadius')}>
             <div className="w-36">
               <TermSlider
+                reset={defaults.canvas.cornerRadius}
                 value={template.canvas.cornerRadius}
                 min={0}
                 max={0.05}
@@ -736,9 +793,10 @@ function AppearancePanel() {
 
       {template.layout === 'corner' ? (
         <>
-          <Row label={t('appearance.scale')}>
+          <Row label={t('appearance.inkSize')}>
             <div className="w-36">
               <TermSlider
+                reset={defaults.corner.sizeRatio}
                 value={template.corner.sizeRatio}
                 min={0.008}
                 max={0.05}
@@ -754,36 +812,32 @@ function AppearancePanel() {
       {/* 装裱底色：仅在有实际补边/装裱时可生效（扁平横幅的底色走"横幅底色"） */}
       {template.canvas.mount !== 'none' || template.canvas.aspectRatio ? (
         <Row label={t('appearance.canvasColor')}>
-          <div className="flex gap-1.5">
-            {['#ffffff', '#111111', '#f5f0e6'].map((color) => (
-              <button
-                key={color}
-                type="button"
-                aria-label={color}
-                onClick={() => update((d) => void (d.canvas.mountColor = color))}
-                className={clsx(
-                  'h-4 w-4 border',
-                  template.canvas.mountColor === color ? 'border-accent' : 'border-line'
-                )}
-                style={{ background: color }}
-              />
-            ))}
-          </div>
+          <SwatchPicker
+            label={t('appearance.canvasColor')}
+            colors={['#ffffff', '#111111', '#f5f0e6', '#101721']}
+            value={template.canvas.mountColor}
+            onChange={(color) =>
+              update((d) => {
+                d.canvas.mountColor = color
+              })
+            }
+          />
         </Row>
       ) : null}
 
       <Row label={t('appearance.aspectRatio')}>
-        <select
+        <TermSelect
+          label={t('appearance.aspectRatio')}
           value={template.canvas.aspectRatio ?? ''}
-          onChange={(e) => update((d) => void (d.canvas.aspectRatio = e.target.value || null))}
-          className="h-7 border border-line bg-transparent px-1.5 text-[11px] outline-none"
-        >
-          {ASPECT_OPTIONS.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
+          options={ASPECT_OPTIONS.map((o) =>
+            o.value ? o : { value: '', label: t('appearance.aspectOriginal') }
+          )}
+          onChange={(v) =>
+            update((d) => {
+              d.canvas.aspectRatio = v || null
+            })
+          }
+        />
       </Row>
     </Panel>
   )
@@ -798,6 +852,7 @@ function PresetPanel() {
   const importPresetJson = useSettings((s) => s.importPresetJson)
   const exportPresetJson = useSettings((s) => s.exportPresetJson)
   const [name, setName] = useState('')
+  const [invalid, setInvalid] = useState(false)
 
   const fileRef = useRef<HTMLInputElement>(null) as React.RefObject<HTMLInputElement>
 
@@ -807,6 +862,7 @@ function PresetPanel() {
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
+          aria-label={t('preset.namePlaceholder')}
           placeholder={t('preset.namePlaceholder')}
           className="h-7 min-w-0 flex-1 border border-line bg-transparent px-2 text-[11px] outline-none focus:border-accent"
         />
@@ -814,7 +870,7 @@ function PresetPanel() {
           variant="ghost"
           onClick={() => {
             if (!name.trim()) return
-            savePreset(name)
+            useSettings.getState().replaceFromPreset(savePreset(name))
             setName('')
           }}
           disabled={!name.trim()}
@@ -865,9 +921,10 @@ function PresetPanel() {
           const file = e.target.files?.[0]
           if (!file) return
           try {
-            importPresetJson(await file.text())
+            useSettings.getState().replaceFromPreset(importPresetJson(await file.text()))
+            setInvalid(false)
           } catch {
-            /* 无效预设文件，静默忽略 */
+            setInvalid(true)
           }
           e.target.value = ''
         }}
@@ -875,41 +932,23 @@ function PresetPanel() {
       <TermButton variant="line" className="mt-2" onClick={() => fileRef.current?.click()}>
         <Plus size={11} /> {t('preset.import')}
       </TermButton>
+      {invalid && (
+        <p className="mt-1 text-xs text-danger" role="alert">
+          {t('preset.invalid')}
+        </p>
+      )}
     </Panel>
   )
 }
 
-function ExportPanel({ onOpenBatch }: { onOpenBatch: () => void }) {
+function ExportPanel() {
   const t = useTranslations('studio')
-  const template = useSettings((s) => s.template)
-  const output = useSettings((s) => s.output)
-  const updateOutput = useSettings((s) => s.updateOutput)
-  const items = usePhotos((s) => s.items)
-  const currentId = usePhotos((s) => s.currentId)
-  const photo = items.find((p) => p.id === currentId)
-  const [busy, setBusy] = useState(false)
-
-  const downloadCurrent = async () => {
-    if (!photo || busy) return
-    setBusy(true)
-    try {
-      const res = await getRenderPool().run({
-        kind: 'export',
-        photoId: photo.id,
-        file: photo.file,
-        meta: photo.meta ?? {},
-        template,
-        settings: output,
-        sourceType: photo.sourceType ?? 'jpeg',
-        index: 0,
-        resizeKernel: getResizeKernel()
-      })
-      if (res.ok && res.kind === 'export') saveBlob(res.blob, res.filename)
-    } finally {
-      setBusy(false)
-    }
-  }
-
+  const { output, updateOutput } = useSettings()
+  const state = usePhotos()
+  const { currentId } = state
+  const items = photoDisplayOrder(state)
+  const index = items.findIndex((p) => p.id === currentId)
+  const photo = items[index]
   return (
     <Panel label={t('export.label')} labelEn={t('export.labelEn')}>
       <Row label={t('export.format')}>
@@ -928,6 +967,7 @@ function ExportPanel({ onOpenBatch }: { onOpenBatch: () => void }) {
         <Row label={t('export.quality')}>
           <div className="w-36">
             <TermSlider
+              reset={0.96}
               value={output.quality}
               min={0.5}
               max={1}
@@ -953,50 +993,152 @@ function ExportPanel({ onOpenBatch }: { onOpenBatch: () => void }) {
       </Row>
 
       <Row label={t('export.keepExif')}>
-        <TermSwitch
-          checked={output.keepExif}
-          onCheckedChange={(v) => updateOutput({ keepExif: v })}
-        />
+        <TermSwitch checked={output.keepExif} onCheckedChange={(v) => updateOutput({ keepExif: v })} />
       </Row>
 
       <Row label={t('export.naming')}>
-        <SegmentedControl
+        <TermSelect
+          label={t('export.naming')}
+          className="min-w-40"
           options={[
             { value: 'original', label: t('export.namingOriginal') },
             { value: 'datetime', label: t('export.namingDate') },
-            { value: 'index', label: t('export.namingIndex') }
+            { value: 'index', label: t('export.namingIndex') },
+            { value: 'sequence', label: t('export.namingSequence') }
           ]}
           value={output.naming}
-          onChange={(v) => updateOutput({ naming: v })}
+          onChange={(v) => updateOutput({ naming: v as OutputSettings['naming'] })}
         />
       </Row>
 
-      <div className="mt-3 flex flex-col gap-2">
-        <TermButton variant="ghost" onClick={downloadCurrent} disabled={!photo || busy}>
-          <Download size={12} /> {t('export.downloadThis')}
-        </TermButton>
-        <button
-          type="button"
-          onClick={onOpenBatch}
-          disabled={items.length === 0}
-          className="h-9 bg-ink text-[12px] font-medium tracking-[1px] text-page transition-opacity hover:opacity-85 disabled:opacity-40"
-        >
-          {t('export.batchRun', { count: items.length })}
-        </button>
-      </div>
+      {photo && (
+        <div className="mt-4 border border-line bg-stage p-3">
+          <div className="hud-label">OUTPUT / {output.format}</div>
+          <p className="mt-2 break-all text-xs tabular-nums">
+            {outputName(photo.file, photo.meta ?? {}, output, index)}
+          </p>
+        </div>
+      )}
     </Panel>
   )
 }
 
-export function ControlColumn({ onOpenBatch }: { onOpenBatch: () => void }) {
+export function ControlColumn({ onOpenBatch, blocked }: { onOpenBatch: () => void; blocked: boolean }) {
+  const t = useTranslations('studio')
+  const locale = useLocale()
+  const [tab, setTab] = useState('preset')
+  const template = useSettings((s) => s.template)
+  const output = useSettings((s) => s.output)
+  const { items, currentId } = usePhotos()
+  const photo = items.find((p) => p.id === currentId)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const downloadCurrent = async () => {
+    if (!photo || photo.metaStatus === 'pending' || busy) return
+    setBusy(true)
+    setError(null)
+    try {
+      const res = await getRenderPool().run({
+        kind: 'export',
+        photoId: photo.id,
+        file: photo.file,
+        meta: photo.meta ?? {},
+        template,
+        settings: output,
+        sourceType: photo.sourceType ?? 'jpeg',
+        index: photoDisplayOrder(usePhotos.getState()).indexOf(photo),
+        resizeKernel: getResizeKernel()
+      })
+      if (res.ok && res.kind === 'export') {
+        saveBlob(res.blob, res.filename)
+        if (res.exifFailed) setError(t('queue.missingExif'))
+      } else setError(t('saveError'))
+    } catch {
+      setError(t('saveError'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (
+        blocked ||
+        e.defaultPrevented ||
+        (e.target as HTMLElement)?.closest(
+          'input,textarea,select,[contenteditable],[role=combobox],[role=listbox],[role=slider]'
+        )
+      )
+        return
+      if (e.metaKey || e.ctrlKey) {
+        if (e.key.toLowerCase() === 's' || e.key === 'Enter') {
+          e.preventDefault()
+          if (!e.repeat) {
+            if (e.key === 'Enter') onOpenBatch()
+            else void downloadCurrent()
+          }
+        }
+      } else if (!e.altKey && /^[1-8]$/.test(e.key)) {
+        const builtin = BUILTIN_TEMPLATES[Number(e.key) - 1]
+        if (builtin) useSettings.getState().useTemplate(builtin.id)
+      }
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  })
   return (
-    <aside className="w-[320px] shrink-0 overflow-y-auto border-l border-line">
-      <TemplatePanel onClearEdit={() => undefined} />
-      <FieldsPanel />
-      <AppearancePanel />
-      <PresetPanel />
-      <ExportPanel onOpenBatch={onOpenBatch} />
-      <div className="h-8" />
+    <aside className="console flex w-[340px] shrink-0 flex-col border-l border-line">
+      <div className="console-tabs shrink-0">
+        <SegmentedControl
+          label={t('controls')}
+          value={tab}
+          onChange={setTab}
+          options={['preset', 'design', 'output'].map((value, i) => ({
+            value,
+            label:
+              '0' +
+              (i + 1) +
+              ' ' +
+              (locale === 'zh' ? t('tabs.' + value) + ' ' : '') +
+              value.toUpperCase()
+          }))}
+        />
+      </div>
+      <div key={tab} className="min-h-0 flex-1 overflow-y-auto">
+        {tab === 'preset' ? (
+          <>
+            <TemplatePanel />
+            <PresetPanel />
+          </>
+        ) : tab === 'design' ? (
+          <>
+            <FieldsPanel />
+            <AppearancePanel />
+          </>
+        ) : (
+          <ExportPanel />
+        )}
+      </div>
+      <div className="delivery grid shrink-0 gap-2 border-t border-line bg-panel p-3">
+        {error && (
+          <span role="alert" className="text-xs text-danger">
+            {error}
+          </span>
+        )}
+        <TermButton
+          variant="ghost"
+          onClick={() => void downloadCurrent()}
+          disabled={!photo || busy || photo.metaStatus === 'pending'}
+        >
+          {busy ? <StatusDot state="work" /> : <Download size={13} />} {t('export.downloadThis')}{' '}
+          <kbd className="ml-auto text-[10px]">⌘S</kbd>
+        </TermButton>
+        <TermButton variant="solid" onClick={onOpenBatch}>
+          <span>{t('export.batchRun', { count: items.length })}</span>
+          <kbd className="ml-auto text-[10px]">⌘↵</kbd>
+        </TermButton>
+      </div>
     </aside>
   )
 }

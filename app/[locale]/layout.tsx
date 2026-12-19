@@ -72,9 +72,17 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { locale } = await params
   return {
+    metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? 'https://picseal.zhiweio.me'),
+    openGraph: {
+      type: 'website',
+      locale: locale === 'zh' ? 'zh_CN' : 'en_US',
+      siteName: 'PICSEAL',
+      images: [{ url: '/api/og', width: 1200, height: 630, alt: 'PICSEAL / Photo Archive' }]
+    },
+    icons: { icon: '/logo.png' },
     title: {
-      default: 'PICSEAL — 影像档案终端',
-      template: '%s · PICSEAL'
+      default: locale === 'zh' ? 'PICSEAL / 影像档案终端' : 'PICSEAL / Photo Archive',
+      template: '%s / PICSEAL'
     },
     description:
       locale === 'zh'

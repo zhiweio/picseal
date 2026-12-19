@@ -2,6 +2,8 @@
 
 import { useTranslations } from 'next-intl'
 import clsx from 'clsx'
+import { Grid2X2 } from 'lucide-react'
+import { Wordmark } from '@/components/ui/Wordmark'
 import { BigCount } from '@/components/ui/primitives'
 import { LangToggle, ThemeToggle } from '@/components/Toggles'
 import { NikonZMark } from '@/components/ui/NikonZMark'
@@ -11,7 +13,7 @@ import { Link, useRouter } from '@/i18n/navigation'
 import { usePhotos } from '@/stores/photos'
 import { useQueue, queueSummary } from '@/stores/queue'
 
-export function TopBar({ onOpenBatch }: { onOpenBatch: () => void }) {
+export function TopBar({ onSheet, onOpenBatch }: { onSheet: () => void; onOpenBatch: () => void }) {
   const t = useTranslations('studio')
   const tr = useTranslations()
   const router = useRouter()
@@ -23,17 +25,12 @@ export function TopBar({ onOpenBatch }: { onOpenBatch: () => void }) {
   const cinemaReady = items.length >= CINEMA_MIN_PHOTOS
 
   return (
-    <header className="flex h-12 shrink-0 items-center justify-between border-b border-line px-4">
-      <div className="flex items-baseline gap-3">
-        <Link
-          href="/"
-          className="text-[15px] font-bold tracking-[3px] transition-opacity hover:opacity-70"
-        >
-          PICSEAL
+    <header className="studio-top instrument-top flex h-14 shrink-0 items-center justify-between border-b border-line px-4">
+      <div className="flex items-center gap-4">
+        <Link href="/" aria-label="PICSEAL">
+          <Wordmark className="text-[15px]" />
         </Link>
-        <span className="hud-label hidden sm:inline">
-          {tr('brand.tagline')} / {tr('brand.taglineEn')}
-        </span>
+        <span className="hud-label hidden border-l border-line pl-4 sm:inline">{t('title')}</span>
       </div>
 
       <div className="flex items-center gap-5">
@@ -41,52 +38,57 @@ export function TopBar({ onOpenBatch }: { onOpenBatch: () => void }) {
           <div className="hidden items-baseline gap-4 md:flex">
             <span className="text-[11px] tabular-nums text-muted">
               {t('queue.done', { done: summary.done, failed: summary.failed })}
-              {doneBytes > 0 ? ` · ${(doneBytes / 1024 / 1024).toFixed(1)} MB` : ''}
+              {doneBytes > 0 ? ` / ${(doneBytes / 1024 / 1024).toFixed(1)} MB` : ''}
             </span>
           </div>
         ) : (
-          <BigCount value={items.length} label="FRAMES" />
+          items.length > 0 && (
+            <div className="hidden lg:block">
+              <BigCount value={items.length} label="FRAMES" />
+            </div>
+          )
         )}
 
         <div className="flex items-center gap-2">
+          {items.length > 0 && (
+            <button
+              className="flex h-[26px] items-center gap-1.5 border border-line px-2 text-[11px] hover:text-accent"
+              aria-label={t('sheet')}
+              onClick={onSheet}
+            >
+              <Grid2X2 size={13} />
+              <span className="hidden sm:inline">{t('sheet')}</span>
+            </button>
+          )}
           <ThemeToggle />
           <LangToggle />
-          <Tooltip
-            label={
-              cinemaReady
-                ? tr('cinema.entryHint')
-                : tr('cinema.needMore', { count: CINEMA_MIN_PHOTOS - items.length })
-            }
-            side="bottom"
-          >
+          <Tooltip label={cinemaReady ? tr('cinema.entryHint') : tr('cinema.demoHint')} side="bottom">
             <button
               type="button"
               onClick={() => router.push('/cinema')}
-              disabled={!cinemaReady}
-              title={
-                cinemaReady
-                  ? tr('cinema.entryHint')
-                  : tr('cinema.needMore', { count: CINEMA_MIN_PHOTOS - items.length })
-              }
+              aria-label={tr('cinema.title')}
+              title={cinemaReady ? tr('cinema.entryHint') : tr('cinema.demoHint')}
               className={clsx(
                 'flex h-[26px] items-center gap-1.5 border px-2.5 text-[11px] font-medium tracking-[1px] transition-all disabled:cursor-not-allowed disabled:opacity-40',
                 cinemaReady
-                  ? 'border-nikon/60 text-ink hover:border-nikon hover:shadow-[0_0_12px_rgba(224,31,38,0.35)]'
-                  : 'border-line text-muted'
+                  ? 'border-nikon/60 text-ink hover:border-nikon'
+                  : 'border-nikon/40 text-ink hover:border-nikon'
               )}
             >
               <NikonZMark className="text-[13px]" />
               <span className="hidden sm:inline">{tr('cinema.title')}</span>
             </button>
           </Tooltip>
-          <button
-            type="button"
-            onClick={onOpenBatch}
-            disabled={items.length === 0}
-            className="h-[26px] bg-ink px-3 text-[11px] font-medium tracking-[1px] text-page transition-opacity hover:opacity-85 disabled:opacity-40"
-          >
-            {t('export.label')} ↵
-          </button>
+          {items.length > 0 && (
+            <button
+              type="button"
+              onClick={onOpenBatch}
+              disabled={items.length === 0}
+              className="hidden sm:block h-[26px] bg-ink px-3 text-[11px] font-medium tracking-[1px] text-page transition-opacity hover:opacity-85 disabled:opacity-40"
+            >
+              {t('export.label')}
+            </button>
+          )}
         </div>
       </div>
     </header>

@@ -29,7 +29,7 @@ describe('computeFrostedLayout（semi-utils blur.json 管线）', () => {
     const layout = computeFrostedLayout(pw, ph, true, true)
     expect(layout.backdrop.w).toBeCloseTo(pw * 2)
     expect(layout.backdrop.h).toBeCloseTo(ph * 2)
-    // 窗口在背景内的 y = (2-1.35)/2·ph − 0.03ph → 背景 y = −0.295ph
+    // 窗口在背景内的 y = (2-1.35)/2 × ph − 0.03ph → 背景 y = −0.295ph
     expect(layout.backdrop.y).toBeCloseTo(-0.295 * ph)
     expect(layout.backdrop.x).toBeCloseTo(-0.325 * pw)
   })

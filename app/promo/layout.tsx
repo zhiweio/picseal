@@ -4,7 +4,7 @@ import '../globals.css'
 
 /** 宣传物料工具路由：海报 / 视频场景的录制底板，不进索引、不进 sitemap */
 export const metadata: Metadata = {
-  title: 'PICSEAL PROMO — 宣传物料（内部工具）',
+  title: 'PICSEAL PROMO / 宣传物料（内部工具）',
   robots: { index: false, follow: false }
 }
 

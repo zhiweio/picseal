@@ -60,7 +60,7 @@ const cold: SceneDef = {
           可转发出去之后，就没了
         </div>
         <div data-anim="hud" style={{ position: 'absolute', left: 48, bottom: 40, display: 'flex', gap: 18, alignItems: 'baseline' }}>
-          <span style={{ ...hudStyle(14), color: inkDim }}>FRAME 001 · EXIF STRIPPED</span>
+          <span style={{ ...hudStyle(14), color: inkDim }}>FRAME 001 / EXIF STRIPPED</span>
         </div>
         <div data-anim="brandmark" style={{ position: 'absolute', right: 48, bottom: 40, ...hudStyle(14), color: inkDim }}>
           PICSEAL
@@ -197,17 +197,17 @@ const nikon: SceneDef = {
             </div>
             <div data-anim="a1" style={{ borderTop: '1px solid var(--line)', paddingTop: 14, display: 'flex', alignItems: 'baseline', gap: 18 }}>
               <span style={{ fontFamily: "'Picseal Nikon Wordmark'", fontStyle: 'italic', fontSize: 40, lineHeight: 1 }}>NIKON</span>
-              <span style={{ fontSize: 17, color: 'var(--muted)' }}>机身铭牌字标 · 官方复刻</span>
+              <span style={{ fontSize: 17, color: 'var(--muted)' }}>机身铭牌字标 / 官方复刻</span>
             </div>
             <div data-anim="a2" style={{ borderTop: '1px solid var(--line)', paddingTop: 14, display: 'flex', alignItems: 'baseline', gap: 18 }}>
               <span style={{ fontFamily: "'Picseal Archivo'", fontWeight: 700, fontSize: 40, lineHeight: 1, letterSpacing: '0.06em' }}>
                 6<span style={{ marginLeft: 8 }}>II</span>
               </span>
-              <span style={{ fontSize: 17, color: 'var(--muted)' }}>代际数字 · Archivo 700 宽字距</span>
+              <span style={{ fontSize: 17, color: 'var(--muted)' }}>代际数字 / Archivo 700 宽字距</span>
             </div>
             <div data-anim="a3" style={{ borderTop: '1px solid var(--line)', paddingTop: 14, display: 'flex', alignItems: 'baseline', gap: 18 }}>
               <span style={{ fontSize: 26, fontWeight: 700, color: nikonRed }}>Z MARK</span>
-              <span style={{ fontSize: 17, color: 'var(--muted)' }}>Z 字红标模板 · 仅 Z 系机型点亮</span>
+              <span style={{ fontSize: 17, color: 'var(--muted)' }}>Z 字红标模板 / 仅 Z 系机型点亮</span>
             </div>
           </div>
         </div>
@@ -249,7 +249,7 @@ const templates: SceneDef = {
     return (
       <div style={full({ background: 'var(--stage)' })}>
         <div data-anim="hud" style={{ position: 'absolute', left: v ? 44 : 72, top: v ? 52 : 60, ...hudStyle(15) }}>
-          七款模板 · 官方排版度量 / 7 TEMPLATES
+          七款模板 / 官方排版度量 / 7 TEMPLATES
         </div>
         <div
           data-anim="framebox"
@@ -288,7 +288,7 @@ const templates: SceneDef = {
             </span>
           </div>
           <span data-anim="hint" style={hudStyle(14)}>
-            一次调样 · 整卷通用
+            一次调样 / 整卷通用
           </span>
         </div>
       </div>
@@ -513,12 +513,12 @@ const cinema: SceneDef = {
             <span style={{ ...hudStyle(15), color: '#fff' }}>REC</span>
           </div>
           <div style={{ position: 'absolute', right: 22, top: 20, ...hudStyle(14), color: 'rgba(255,255,255,.75)' }}>
-            1920×1080 · MP4
+            1920×1080 / MP4
           </div>
         </div>
         <div data-anim="title" style={{ position: 'absolute', left: '50%', bottom: v ? '16%' : '12%', transform: 'translateX(-50%)', textAlign: 'center', whiteSpace: 'nowrap' }}>
-          <div style={{ fontSize: v ? 52 : 42, fontWeight: 700, color: '#fff', letterSpacing: '0.1em' }}>放映室 · 尼康 Z 特调</div>
-          <div style={{ ...hudStyle(14), color: 'rgba(255,255,255,.65)', marginTop: 10 }}>PROJECTOR ROOM · NIKON Z MODE</div>
+          <div style={{ fontSize: v ? 52 : 42, fontWeight: 700, color: '#fff', letterSpacing: '0.1em' }}>放映室 / 尼康 Z 特调</div>
+          <div style={{ ...hudStyle(14), color: 'rgba(255,255,255,.65)', marginTop: 10 }}>PROJECTOR ROOM / NIKON Z MODE</div>
         </div>
         <div data-anim="end" style={{ position: 'absolute', inset: 0, background: nikonRed, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <span style={{ fontSize: v ? 150 : 130, fontWeight: 700, color: '#fff', letterSpacing: '0.3em', transform: 'translateX(0.15em)' }}>END</span>
@@ -557,7 +557,7 @@ export const cta: SceneDef = {
             ))}
           </div>
           <div data-anim="tag" style={{ fontSize: v ? 34 : 27, fontWeight: 600, letterSpacing: '0.14em' }}>
-            完全开源 · 免费 / OPEN SOURCE · FREE
+            完全开源 / 免费 / OPEN SOURCE / FREE
           </div>
           <div style={{ display: 'flex', flexDirection: v ? 'column' : 'row', gap: 18, marginTop: 8 }}>
             <div data-anim="u1" style={{ border: '1px solid var(--line)', padding: '16px 30px', fontSize: 21, fontWeight: 600, letterSpacing: '0.05em' }}>
@@ -569,11 +569,11 @@ export const cta: SceneDef = {
           </div>
           <div data-anim="st" style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 6 }}>
             <span style={{ width: 9, height: 9, background: 'var(--ok)', display: 'inline-block' }} />
-            <span style={hudStyle(14)}>本地生成 · 无需注册 / RUNS LOCALLY</span>
+            <span style={hudStyle(14)}>本地生成 / 无需注册 / RUNS LOCALLY</span>
           </div>
           <div data-anim="nik" style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 4 }}>
             <span style={{ width: 9, height: 9, background: nikonRed, display: 'inline-block' }} />
-            <span style={{ fontSize: 16, color: 'var(--muted)', letterSpacing: '0.06em' }}>尼康用户 · 试试「Z 字红标」模板</span>
+            <span style={{ fontSize: 16, color: 'var(--muted)', letterSpacing: '0.06em' }}>尼康用户 / 试试「Z 字红标」模板</span>
           </div>
         </div>
       </div>

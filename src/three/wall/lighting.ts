@@ -18,16 +18,19 @@ export class SelectionLighting {
   private readonly column = { value: new THREE.Vector3() }
   private readonly scatterColor = { value: new THREE.Color('#ffdba3') }
   private readonly scatterStrength = { value: 1 }
+  private readonly night = { value: 1 }
   private readonly printAmbient = { value: 0.5 }
-  private readonly shellBounds = { value: new THREE.Vector4(
-    CARD.centerX - CARD.width / 2,
-    CARD.centerY - CARD.height / 2,
-    CARD.centerY + CARD.height / 2,
-    1 / CARD.height
-  ) }
+  private readonly shellBounds = {
+    value: new THREE.Vector4(
+      CARD.centerX - CARD.width / 2,
+      CARD.centerY - CARD.height / 2,
+      CARD.centerY + CARD.height / 2,
+      1 / CARD.height
+    )
+  }
   private readonly edgeFalloff = { value: new THREE.Vector2(1.7, 24) }
 
-  constructor(private readonly scene: THREE.Scene) {
+  constructor(scene: THREE.Scene) {
     this.spot.name = 'Selected photo soft key'
     // 现有柔和接触阴影已足够；局部主光不再为整面玻璃阵列追加第二次阴影渲染。
     this.spot.castShadow = false
@@ -35,23 +38,16 @@ export class SelectionLighting {
     scene.add(this.spot, this.spot.target)
   }
 
-  setTheme(theme: 'night' | 'day', key: THREE.DirectionalLight, transition?: ThemeTransition): void {
+  setTheme(theme: 'night' | 'day', transition?: ThemeTransition, controlSpot = true): void {
     const night = theme === 'night'
     const targets = transition ?? new ThemeTransition()
-    targets.number(this.scene, 'environmentIntensity', night ? 0.16 : 0.25)
-    targets.number(key, 'intensity', night ? 0.3 : 0.45)
-    for (const child of this.scene.children) {
-      if (child instanceof THREE.HemisphereLight)
-        targets.number(child, 'intensity', night ? 0.21 : 0.32)
-      if (child instanceof THREE.DirectionalLight && child !== key)
-        targets.number(child, 'intensity', 0.045)
-    }
+    targets.number(this.night, 'value', Number(night))
     targets.color(this.spot.color, night ? '#dbe9ff' : '#ffe3b2')
-    targets.number(this.spot, 'intensity', (night ? 130 : 180) * 64)
+    if (controlSpot) targets.number(this.spot, 'intensity', (night ? 130 : 180) * 64)
     targets.color(this.scatterColor.value, night ? '#cee5ff' : '#ffdba3')
     targets.number(this.scatterStrength, 'value', night ? 0.85 : 1)
     // 夜间邻居封面保持可读：光柱之外的印刷面不能压成黑块（对齐 demo 的货架观感）
-    targets.number(this.printAmbient, 'value', night ? 0.34 : 0.5)
+    targets.number(this.printAmbient, 'value', night ? 0.55 : 0.64)
     if (!transition) targets.finish()
   }
 
@@ -85,6 +81,7 @@ export class SelectionLighting {
   /** 实例、抬起卡与返回副本共用；无额外渲染 pass。 */
   shade(shader: THREE.WebGLProgramParametersWithUniforms, surface: string): void {
     if (surface === 'Photo_Print') return
+    shader.uniforms.photoNight = this.night
     shader.uniforms.photoLightColumn = this.column
     shader.uniforms.photoScatterColor = this.scatterColor
     shader.uniforms.photoScatterStrength = this.scatterStrength
@@ -104,7 +101,7 @@ export class SelectionLighting {
     )
     shader.fragmentShader =
       declarations +
-      'uniform vec3 photoLightColumn;\nuniform vec3 photoScatterColor;\nuniform float photoScatterStrength;\nuniform vec4 photoShellBounds;\nuniform vec2 photoEdgeFalloff;\n' +
+      'uniform float photoNight; uniform vec3 photoLightColumn;\nuniform vec3 photoScatterColor;\nuniform float photoScatterStrength;\nuniform vec4 photoShellBounds;\nuniform vec2 photoEdgeFalloff;\n' +
       shader.fragmentShader
     const glass = surface === 'Frosted_Polymer'
     const spine = surface === 'Ivory_Edges'
@@ -125,8 +122,13 @@ export class SelectionLighting {
       float neighborLight = exp(-neighborDistance * neighborDistance);
       float guidedLight = 0.58 * coreLight * mix(0.12, 1.0, rowLight)
                         + 0.42 * spillLight * neighborLight;
-      outgoingLight *= mix(0.96, 1.04, guidedLight);
-      ${glass || spine ? `
+      float shoulder = exp(-pow(abs(rowDistance) * 2.,2.)) * coreLight;
+      float ambient = mix(.64, .22, photoNight);
+      float focused = mix(ambient, 1., .36*guidedLight + .64*shoulder);
+      outgoingLight *= ${glass ? 'mix(.77,1.,focused)' : 'focused'};
+      ${
+        glass || spine
+          ? `
         float fromSpine = max(0.0, vPhotoLocal.x - photoShellBounds.x);
         float edgeTransport = exp(-fromSpine * photoEdgeFalloff.x);
         float panelHeight = clamp((vPhotoLocal.y - photoShellBounds.y) * photoShellBounds.w, 0.0, 1.0);
@@ -138,12 +140,19 @@ export class SelectionLighting {
         outgoingLight += photoScatterColor * photoScatterStrength * guidedLight * edgeScatter * lowerLight;
         float ribbon = topRim * (0.22 + 0.78 * edgeTransport) + ${spine ? '0.07' : '0.035'} * edgeTransport * grazing;
         outgoingLight += photoScatterColor * photoScatterStrength * laneLight * hotLight * ribbon * 0.8;
-      ` : ''}
+      `
+          : ''
+      }
       #include <opaque_fragment>`
     )
   }
 
-  private follow(value: THREE.Vector3, velocity: THREE.Vector3, target: THREE.Vector3, dt: number): void {
+  private follow(
+    value: THREE.Vector3,
+    velocity: THREE.Vector3,
+    target: THREE.Vector3,
+    dt: number
+  ): void {
     const rate = 5.0
     const decay = Math.exp(-rate * dt)
     for (const axis of ['x', 'y', 'z'] as const) {
@@ -154,7 +163,13 @@ export class SelectionLighting {
     }
   }
 
-  update(model: THREE.Object3D, camera: THREE.Camera, dt: number, visible: boolean, reduced: boolean): void {
+  update(
+    model: THREE.Object3D,
+    camera: THREE.Camera,
+    dt: number,
+    visible: boolean,
+    reduced: boolean
+  ): void {
     this.spot.visible = visible
     if (!visible) {
       this.initialized = false

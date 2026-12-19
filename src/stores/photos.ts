@@ -5,7 +5,6 @@ import { readPhotoMeta } from '@/core/exif/reader'
 import type { PhotoMeta } from '@/core/types'
 import { sortByCaptureTime } from '@/core/order'
 import { getRenderPool } from '@/workers/pool'
-import type { WorkerResponse } from '@/workers/protocol'
 
 export type MetaStatus = 'pending' | 'ok' | 'none'
 
@@ -59,6 +58,7 @@ interface PhotosState {
   /** 撤销移除：按原索引插回（clamp 越界），并可恢复当时的 current/sample 指向 */
   restore: (item: PhotoItem, index: number, opts?: { current?: boolean; sample?: boolean }) => void
   clear: () => void
+  pin: (id: string) => void
   setCurrent: (id: string | null) => void
   setSortMode: (mode: PhotoSortMode) => void
   /** 以给定 id 全序重排 items（拖拽自定义顺序；id 集合必须与 items 一致） */
@@ -87,7 +87,6 @@ export const usePhotos = create<PhotosState>((set, get) => ({
   sortMode: 'import',
 
   addFiles: async (files) => {
-    const pool = getRenderPool()
     const accepted: PhotoItem[] = []
     let skipped = 0
 
@@ -99,7 +98,7 @@ export const usePhotos = create<PhotosState>((set, get) => ({
       }
       seq += 1
       accepted.push({
-        id: `p${seq}_${file.name}`,
+        id: `p${seq}`,
         file,
         name: file.name,
         size: file.size,
@@ -123,49 +122,7 @@ export const usePhotos = create<PhotosState>((set, get) => ({
       }
     })
 
-    // 缩略图 + EXIF 解析流水线（worker 池并行，FIFO）
-    for (const item of accepted) {
-      const exists = () => get().items.some((p) => p.id === item.id)
-      if (!exists()) continue
-
-      void pool
-        .run({ kind: 'thumbnail', file: item.file, longEdge: 320 })
-        .then((res: WorkerResponse) => {
-          if (res.ok && res.kind === 'thumbnail' && exists()) {
-            set((state) => ({
-              items: state.items.map((p) =>
-                p.id === item.id
-                  ? { ...p, thumbUrl: URL.createObjectURL(res.blob), thumbW: res.width, thumbH: res.height }
-                  : p
-              )
-            }))
-          }
-        })
-        .catch(() => {
-          /* 缩略图失败不阻断导入，列表占位显示 */
-        })
-
-      void readPhotoMeta(item.file)
-        .then((meta) => {
-          if (!exists()) return
-          set((state) => ({
-            items: state.items.map((p) =>
-              p.id === item.id
-                ? { ...p, meta, metaStatus: Object.keys(meta).length > 2 ? 'ok' : 'none' }
-                : p
-            )
-          }))
-        })
-        .catch(() => {
-          if (!exists()) return
-          set((state) => ({
-            items: state.items.map((p) =>
-              p.id === item.id ? { ...p, metaStatus: 'none' } : p
-            )
-          }))
-        })
-    }
-
+    hydratePhotos(accepted)
     set({ importing: false })
     return { added: accepted.length, skipped }
   },
@@ -175,8 +132,7 @@ export const usePhotos = create<PhotosState>((set, get) => ({
   remove: (id) =>
     set((state) => {
       const items = state.items.filter((p) => p.id !== id)
-      const currentId =
-        state.currentId === id ? (items[0]?.id ?? null) : state.currentId
+      const currentId = state.currentId === id ? (items[0]?.id ?? null) : state.currentId
       const sampleId = state.sampleId === id ? (items[0]?.id ?? null) : state.sampleId
       return { items, currentId, sampleId }
     }),
@@ -200,6 +156,7 @@ export const usePhotos = create<PhotosState>((set, get) => ({
     set({ items: [], currentId: null, sampleId: null, importedCount: 0 })
   },
 
+  pin: (id) => set((s) => (s.items.some((p) => p.id === id) ? { sampleId: id, currentId: id } : s)),
   setCurrent: (id) => set({ currentId: id }),
 
   setSortMode: (mode) => set({ sortMode: mode }),
@@ -218,3 +175,116 @@ export const usePhotos = create<PhotosState>((set, get) => ({
     return state.items.find((p) => p.id === state.currentId)
   }
 }))
+
+const reading = new Map<string, Promise<void>>()
+function hydratePhotos(items: PhotoItem[]) {
+  const pool = getRenderPool()
+  for (const item of items) {
+    const previous = reading.get(item.id)
+    if (previous) {
+      void previous.then(() => {
+        const current = usePhotos.getState().items.find((p) => p.id === item.id)
+        if (current && (!current.thumbUrl || current.metaStatus === 'pending')) hydratePhotos([current])
+      })
+      continue
+    }
+    const patch = (values: () => Partial<PhotoItem>) =>
+      usePhotos.setState((state) => {
+        const index = state.items.findIndex((p) => p.id === item.id)
+        const current = state.items[index]
+        if (!current) return state
+        const next = state.items.slice()
+        next[index] = { ...current, ...values() }
+        return { items: next }
+      })
+    const thumb = item.thumbUrl
+      ? undefined
+      : pool.run({ kind: 'thumbnail', file: item.file, longEdge: 320 }).then((res) => {
+          if (res.ok && res.kind === 'thumbnail')
+            patch(() => ({
+              thumbUrl: URL.createObjectURL(res.blob),
+              thumbW: res.width,
+              thumbH: res.height
+            }))
+        })
+    const info =
+      item.metaStatus !== 'pending'
+        ? undefined
+        : readPhotoMeta(item.file)
+            .then((meta) =>
+              patch(() => ({
+                meta,
+                metaStatus:
+                  meta.model ||
+                  meta.make ||
+                  meta.lens ||
+                  meta.dateTimeOriginal ||
+                  meta.focalLength ||
+                  meta.iso
+                    ? 'ok'
+                    : 'none'
+              }))
+            )
+            .catch(() => patch(() => ({ metaStatus: 'none' })))
+    reading.set(
+      item.id,
+      Promise.allSettled([thumb, info]).then(() => {
+        reading.delete(item.id)
+      })
+    )
+  }
+}
+
+export interface RemovedPhoto {
+  item: PhotoItem
+  index: number
+  wasCurrent: boolean
+  wasSample: boolean
+}
+
+/** One store update per gesture, even for a whole contact sheet. */
+export function removePhotos(ids: string[]): RemovedPhoto[] {
+  const state = usePhotos.getState()
+  const removed = new Set(ids)
+  const bin: RemovedPhoto[] = []
+  const items = state.items.filter((item, index) => {
+    if (!removed.has(item.id)) return true
+    bin.push({
+      item,
+      index,
+      wasCurrent: item.id === state.currentId,
+      wasSample: item.id === state.sampleId
+    })
+    return false
+  })
+  if (!bin.length) return []
+  const order = photoDisplayOrder(state)
+  const current = order.findIndex((p) => p.id === state.currentId)
+  const next =
+    order.slice(current).find((p) => !removed.has(p.id)) ??
+    order
+      .slice(0, current)
+      .reverse()
+      .find((p) => !removed.has(p.id))
+  usePhotos.setState({
+    items,
+    currentId: next?.id ?? null,
+    sampleId: state.sampleId && !removed.has(state.sampleId) ? state.sampleId : (items[0]?.id ?? null)
+  })
+  return bin.reverse()
+}
+
+export function restorePhotos(bin: RemovedPhoto[]) {
+  const state = usePhotos.getState()
+  const items = state.items.slice()
+  let { currentId, sampleId } = state
+  const pending: PhotoItem[] = []
+  for (const entry of bin.slice().reverse()) {
+    items.splice(entry.index, 0, entry.item)
+    if (entry.wasCurrent) currentId = entry.item.id
+    if (entry.wasSample) sampleId = entry.item.id
+    if (!entry.item.thumbUrl || entry.item.metaStatus === 'pending') pending.push(entry.item)
+  }
+  usePhotos.setState({ items, currentId, sampleId })
+  if (pending.length) hydratePhotos(pending)
+}

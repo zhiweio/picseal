@@ -51,7 +51,7 @@ const LATIN = (id: string) => (w: number) => `/fonts/wm/${id}-${w}.woff2`
 export const FONT_FAMILIES: Record<FontFamilyId, FontFamilyDef> = {
   archivo: {
     id: 'archivo',
-    name: 'Archivo · 铭牌',
+    name: 'Archivo / 铭牌',
     group: 'sans',
     cssName: 'Picseal Archivo',
     weights: [300, 400, 500, 600, 700, 800],
@@ -95,7 +95,7 @@ export const FONT_FAMILIES: Record<FontFamilyId, FontFamilyDef> = {
   },
   misans: {
     id: 'misans',
-    name: 'MiSans · 小米',
+    name: 'MiSans / 小米',
     group: 'sans',
     cssName: 'Picseal MiSans',
     weights: [300, 400, 600, 700],
@@ -116,7 +116,7 @@ export const FONT_FAMILIES: Record<FontFamilyId, FontFamilyDef> = {
   },
   'bebas-neue': {
     id: 'bebas-neue',
-    name: 'Bebas Neue · 镜头环',
+    name: 'Bebas Neue / 镜头环',
     group: 'condensed',
     cssName: 'Picseal Bebas',
     weights: [400],
@@ -142,7 +142,7 @@ export const FONT_FAMILIES: Record<FontFamilyId, FontFamilyDef> = {
   },
   playfair: {
     id: 'playfair',
-    name: 'Playfair Display · 文艺',
+    name: 'Playfair Display / 文艺',
     group: 'serif',
     cssName: 'Picseal Playfair',
     weights: [400, 700],
@@ -174,7 +174,7 @@ export const FONT_FAMILIES: Record<FontFamilyId, FontFamilyDef> = {
   },
   'smiley-sans': {
     id: 'smiley-sans',
-    name: '得意黑 · 斜体',
+    name: '得意黑 / 斜体',
     group: 'calligraphy',
     cssName: 'Picseal Smiley Sans',
     weights: [400],
@@ -274,8 +274,8 @@ export function getFontFamily(id: string | undefined): FontFamilyDef {
 
 /** UI 字体分组（'symbol' / 'brand' 组不进选择器：符号与品牌锁定字形仅供渲染内部消费） */
 export const FONT_GROUP_LABELS: Record<Exclude<FontGroup, 'symbol' | 'brand'>, { zh: string; en: string }> = {
-  sans: { zh: '无衬线 · 铭牌', en: 'SANS' },
-  condensed: { zh: '窄体 · 镜头环', en: 'CONDENSED' },
-  serif: { zh: '衬线 · 文艺', en: 'SERIF' },
-  calligraphy: { zh: '书法 · 艺术', en: 'CALLIGRAPHY' }
+  sans: { zh: '无衬线 / 铭牌', en: 'SANS' },
+  condensed: { zh: '窄体 / 镜头环', en: 'CONDENSED' },
+  serif: { zh: '衬线 / 文艺', en: 'SERIF' },
+  calligraphy: { zh: '书法 / 艺术', en: 'CALLIGRAPHY' }
 }

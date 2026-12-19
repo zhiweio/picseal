@@ -1,220 +1,206 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
+import { useLocale, useTranslations } from 'next-intl'
+import { Check, GripVertical, RotateCcw, X } from 'lucide-react'
 import clsx from 'clsx'
-import { useTranslations } from 'next-intl'
-import { X } from 'lucide-react'
 import type { PhotoItem } from '@/stores/photos'
-import { moveRelative, orderByIds } from '@/core/order'
-import { CINEMA_MAX_PHOTOS, CINEMA_MIN_PHOTOS } from '@/core/cinema/timeline'
+import { moveRelative, orderByIds, sortByCaptureTime } from '@/core/order'
+import { CINEMA_MAX_PHOTOS, CINEMA_MIN_PHOTOS, sampleEvenly } from '@/core/cinema/timeline'
 import { TermButton, TermSwitch } from '@/components/ui/primitives'
+import { TermDialog } from '@/components/ui/TermDialog'
 
-/** 手挑选片器：勾选参与剪辑的照片（预选按基准序等距采样），支持拖拽缩略图自定义放映顺序 */
+/** Selection and ordering are both drafts until the operator confirms the reel. */
 export function PhotoPicker({
-  open,
-  onClose,
   items,
-  preselected,
+  initial,
+  custom,
   sortByTime,
-  onToggleSortByTime,
-  onCustomized,
+  onClose,
   onConfirm
 }: {
-  open: boolean
-  onClose: () => void
-  /** 候选（已按当前基准序：拍摄时间正序 / 导入顺序，片单序在前） */
   items: PhotoItem[]
-  preselected: Set<string>
-  /** 拍摄时间排序开关（状态在放映室，默认开） */
+  initial: string[]
+  custom: boolean
   sortByTime: boolean
-  onToggleSortByTime: (v: boolean) => void
-  /** 用户拖拽出自定义顺序后回调（放映室据此自动关闭时间排序开关） */
-  onCustomized: () => void
-  onConfirm: (ids: string[]) => void
+  onClose: () => void
+  onConfirm: (ids: string[], byTime: boolean) => void
 }) {
-  const t = useTranslations('cinema')
-  const [selected, setSelected] = useState<Set<string>>(() => new Set(preselected))
-  /** 弹窗内自定义顺序（全量 id 序）；拖拽生效，切换排序开关时清空回基准序 */
-  const [customOrder, setCustomOrder] = useState<string[] | null>(null)
-  const [dragId, setDragId] = useState<string | null>(null)
-  const [overId, setOverId] = useState<string | null>(null)
-
-  const gridItems = useMemo(
-    () => (customOrder ? orderByIds(items, customOrder) : items),
-    [items, customOrder]
-  )
-
-  useEffect(() => {
-    if (!dragId) return
-    const clear = () => {
-      setDragId(null)
-      setOverId(null)
-    }
-    window.addEventListener('dragend', clear)
-    window.addEventListener('drop', clear)
-    return () => {
-      window.removeEventListener('dragend', clear)
-      window.removeEventListener('drop', clear)
-    }
-  }, [dragId])
-
-  const count = selected.size
-  const canConfirm = count >= CINEMA_MIN_PHOTOS && count <= CINEMA_MAX_PHOTOS
-
-  if (!open) return null
-
+  const t = useTranslations('cinema.picker')
+  const zh = useLocale() === 'zh'
+  const [selected, setSelected] = useState(() => new Set(initial))
+  const [chronological, setChronological] = useState(sortByTime)
+  const [order, setOrder] = useState<string[] | null>(custom ? initial : null)
+  const [drag, setDrag] = useState<string | null>(null)
+  const [target, setTarget] = useState<{ id: string; side: 'before' | 'after' } | null>(null)
+  const grid = useMemo(() => {
+    const base = chronological ? sortByCaptureTime(items) : items
+    return order ? orderByIds(base, order) : base
+  }, [items, chronological, order])
+  const ids = grid.filter((p) => selected.has(p.id)).map((p) => p.id)
+  const sequence = new Map(ids.map((id, i) => [id, i + 1]))
+  const count = ids.length
+  const valid = count >= CINEMA_MIN_PHOTOS && count <= CINEMA_MAX_PHOTOS
+  const sample = (n: number) => setSelected(new Set(sampleEvenly(grid, n).map((p) => p.id)))
   const toggle = (id: string) => {
-    setSelected((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else if (next.size < CINEMA_MAX_PHOTOS) next.add(id)
-      return next
-    })
+    const next = new Set(selected)
+    if (!next.delete(id) && next.size < CINEMA_MAX_PHOTOS) next.add(id)
+    setSelected(next)
   }
-
-  /** 切换基准序：清自定义顺序，回到新基准（拍摄时间 / 导入序） */
-  const handleToggleSort = (v: boolean) => {
-    setCustomOrder(null)
-    setDragId(null)
-    setOverId(null)
-    onToggleSortByTime(v)
-  }
-
-  /** 落点 = 被拖图顶替目标格位置（目标后移）；顺序有实际变化才记为自定义 */
-  const handleDrop = (targetId: string, e: React.DragEvent) => {
-    e.preventDefault()
-    if (dragId && dragId !== targetId) {
-      const before = gridItems.map((p) => p.id)
-      const next = moveRelative(gridItems, dragId, targetId, 'before').map((p) => p.id)
-      if (next.some((id, i) => id !== before[i])) {
-        setCustomOrder(next)
-        onCustomized()
-      }
+  function reorder(from: string, to: string, side: 'before' | 'after') {
+    if (from !== to) {
+      setOrder(moveRelative(grid, from, to, side).map((p) => p.id))
+      setChronological(false)
     }
-    setDragId(null)
-    setOverId(null)
+    setDrag(null)
+    setTarget(null)
   }
-
-  // 放映顺序 = 网格序过滤选中；角标显示每张在成片中的位次
-  const orderNumbers = new Map<string, number>()
-  for (const photo of gridItems) {
-    if (selected.has(photo.id)) orderNumbers.set(photo.id, orderNumbers.size + 1)
-  }
-
   return (
-    <div className={clsx('fixed inset-0 z-50 flex items-center justify-center bg-veil backdrop-blur-[6px]')}>
-      <div
-        className="flex max-h-[86vh] w-[min(880px,94vw)] flex-col border border-line bg-panel"
-        style={{ boxShadow: 'var(--shadow-pop)' }}
-      >
-        <header className="rule-heavy flex items-center justify-between px-5 py-3">
-          <h2 className="hud-label">
-            {t('picker.label')} <span className="text-ink/60">/ {t('picker.labelEn')}</span>
-          </h2>
-          <div className="flex items-center gap-4">
-            <label
-              className="flex items-center gap-2 text-[11px] text-muted transition-colors hover:text-ink"
-              title={t('picker.sortByTime')}
-            >
-              <span className="hidden sm:inline">{t('picker.sortByTime')}</span>
-              <TermSwitch
-                checked={sortByTime}
-                onCheckedChange={handleToggleSort}
-                aria-label={t('picker.sortByTime')}
-              />
-            </label>
-            <span
+    <TermDialog
+      label={t('label')}
+      onClose={onClose}
+      className="flex max-h-[90dvh] w-[min(1040px,95vw)] flex-col"
+    >
+      <header className="rule-heavy flex shrink-0 items-center gap-3 px-3 py-3 sm:px-5">
+        <h2 className="mr-auto text-sm font-semibold tracking-wider">
+          {t('label')} {zh && <span className="hud-label hidden sm:inline">/ LIGHT TABLE</span>}
+        </h2>
+        <span className="hud-label hidden sm:block">{t('sortByTime')}</span>
+        <TermSwitch
+          checked={chronological}
+          aria-label={t('sortByTime')}
+          onCheckedChange={(v) => {
+            setOrder(null)
+            setChronological(v)
+          }}
+        />
+        <span
+          aria-live="polite"
+          className={clsx('text-xs tabular-nums', valid ? 'text-accent' : 'text-muted')}
+        >
+          {t('count', { count, max: CINEMA_MAX_PHOTOS })}
+        </span>
+        <TermButton variant="line" className="px-1" aria-label={t('close')} onClick={onClose}>
+          <X size={16} />
+        </TermButton>
+      </header>
+      <div className="grid shrink-0 grid-cols-2 gap-1.5 border-b border-line p-3 sm:flex sm:px-5">
+        <TermButton onClick={() => sample(24)}>{t('every')}</TermButton>
+        <TermButton onClick={() => sample(CINEMA_MAX_PHOTOS)}>{t('fill')}</TermButton>
+        <TermButton disabled={items.length > CINEMA_MAX_PHOTOS} onClick={() => sample(items.length)}>
+          {t('all')}
+        </TermButton>
+        <TermButton className="sm:ml-auto" onClick={() => setOrder(null)}>
+          <RotateCcw size={12} />
+          {t('reset')}
+        </TermButton>
+      </div>
+      <div className="light-table grid min-h-0 grid-cols-3 gap-2 overflow-y-auto bg-stage p-3 sm:grid-cols-4 sm:gap-3 sm:p-5 lg:grid-cols-5">
+        {grid.map((photo, index) => {
+          const number = sequence.get(photo.id)
+          const checked = !!number
+          return (
+            <button
+              key={photo.id}
+              type="button"
+              draggable
+              data-picked={checked}
+              aria-pressed={checked}
+              aria-label={photo.name}
+              title={photo.name}
+              onClick={() => toggle(photo.id)}
+              onKeyDown={(event) => {
+                const step = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0
+                const next = grid[index + step]
+                if (!event.altKey || !step || !next) return
+                event.preventDefault()
+                reorder(photo.id, next.id, step < 0 ? 'before' : 'after')
+              }}
+              onDragStart={(event) => {
+                event.dataTransfer.effectAllowed = 'move'
+                event.dataTransfer.setData('text/plain', photo.id)
+                setDrag(photo.id)
+              }}
+              onDragOver={(event) => {
+                if (!drag || drag === photo.id) return
+                event.preventDefault()
+                event.dataTransfer.dropEffect = 'move'
+                const r = event.currentTarget.getBoundingClientRect()
+                const side = event.clientX < r.left + r.width / 2 ? 'before' : 'after'
+                if (photo.id !== target?.id || side !== target.side) setTarget({ id: photo.id, side })
+              }}
+              onDrop={(event) => {
+                event.preventDefault()
+                if (drag && target) reorder(drag, photo.id, target.side)
+              }}
+              onDragEnd={() => {
+                setDrag(null)
+                setTarget(null)
+              }}
               className={clsx(
-                'text-[12px] tabular-nums',
-                count > 48 ? 'text-[#c25b4e]' : count < 16 ? 'text-muted' : 'text-ink'
+                'group relative min-w-0 cursor-grab border p-1.5 text-left transition-colors sm:p-2',
+                checked ? 'border-accent bg-surface-hi' : 'border-line hover:border-line-strong',
+                drag === photo.id && 'opacity-40'
               )}
             >
-              {t('picker.count', { count, max: CINEMA_MAX_PHOTOS })}
-            </span>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label={t('picker.close')}
-              className="text-muted transition-colors hover:text-ink"
-            >
-              <X size={15} />
-            </button>
-          </div>
-        </header>
-
-        <p className="border-b border-line px-5 py-2 text-[11px] text-muted">
-          {t('picker.hint', { min: CINEMA_MIN_PHOTOS, max: CINEMA_MAX_PHOTOS })}
-        </p>
-
-        <div className="min-h-0 flex-1 overflow-y-auto p-4">
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-2">
-            {gridItems.map((photo) => {
-              const active = selected.has(photo.id)
-              const isOver = overId === photo.id && dragId !== photo.id
-              return (
-                <button
-                  key={photo.id}
-                  type="button"
-                  onClick={() => toggle(photo.id)}
-                  draggable
-                  onDragStart={(e) => {
-                    setDragId(photo.id)
-                    e.dataTransfer.effectAllowed = 'move'
-                    // Firefox 需要 setData 才允许发起拖拽
-                    e.dataTransfer.setData('text/plain', photo.id)
-                  }}
-                  onDragOver={(e) => {
-                    if (!dragId || dragId === photo.id) return
-                    e.preventDefault()
-                    e.dataTransfer.dropEffect = 'move'
-                    setOverId(photo.id)
-                  }}
-                  onDrop={(e) => handleDrop(photo.id, e)}
+              {target?.id === photo.id && (
+                <i
                   className={clsx(
-                    'group relative aspect-[4/3] cursor-grab overflow-hidden border transition-colors',
-                    active ? 'border-accent' : 'border-line opacity-45 hover:opacity-80',
-                    dragId === photo.id && 'opacity-30',
-                    isOver && 'border-accent ring-1 ring-accent'
+                    'absolute inset-y-0 w-[2px] bg-accent',
+                    target.side === 'after' ? '-right-1.5' : '-left-1.5'
                   )}
-                  title={photo.name}
+                />
+              )}
+              <span className="relative block aspect-[4/3] bg-[#060c13]">
+                {photo.thumbUrl && (
+                  <img
+                    alt=""
+                    src={photo.thumbUrl}
+                    draggable={false}
+                    loading="lazy"
+                    className={clsx(
+                      'absolute size-full object-contain transition-opacity',
+                      !checked && 'opacity-40 group-hover:opacity-80'
+                    )}
+                  />
+                )}
+                <span
+                  className={clsx(
+                    'absolute -top-px -left-px grid h-5 min-w-6 place-items-center text-[10px] font-semibold tabular-nums',
+                    checked ? 'bg-accent text-page' : 'border border-line bg-panel text-muted'
+                  )}
                 >
-                  {photo.thumbUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={photo.thumbUrl} alt={photo.name} className="h-full w-full object-cover" draggable={false} />
-                  ) : (
-                    <span className="flex h-full w-full items-center justify-center bg-surface text-[10px] text-muted">
-                      {photo.name.slice(0, 8)}
-                    </span>
-                  )}
-                  {active ? (
-                    <span className="absolute right-1 top-1 flex h-4 min-w-[16px] items-center justify-center bg-accent px-[3px] text-[9px] font-bold tabular-nums text-page">
-                      {String(orderNumbers.get(photo.id) ?? 0).padStart(2, '0')}
-                    </span>
-                  ) : null}
-                </button>
-              )
-            })}
-          </div>
-        </div>
-
-        <footer className="flex items-center justify-between border-t border-line px-5 py-3">
-          <span className="text-[11px] text-muted">
-            {customOrder ? t('picker.orderNoteCustom') : t('picker.orderNote')}
-          </span>
-          <div className="flex gap-2">
-            <TermButton variant="ghost" onClick={onClose}>
-              {t('picker.cancel')}
-            </TermButton>
-            <TermButton
-              variant="solid"
-              disabled={!canConfirm}
-              onClick={() => onConfirm(gridItems.filter((p) => selected.has(p.id)).map((p) => p.id))}
-            >
-              {t('picker.confirm', { count })}
-            </TermButton>
-          </div>
-        </footer>
+                  {checked ? String(number).padStart(2, '0') : '+'}
+                </span>
+              </span>
+              <span className="mt-1.5 flex items-center gap-1.5 text-[10px] text-muted">
+                {checked ? (
+                  <Check size={12} className="shrink-0 text-accent" />
+                ) : (
+                  <GripVertical size={12} className="shrink-0" />
+                )}
+                <span className="truncate">
+                  {photo.meta?.modelPretty || photo.meta?.model || photo.name}
+                </span>
+              </span>
+            </button>
+          )
+        })}
       </div>
-    </div>
+      <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line p-3 sm:px-5">
+        <div className="mr-auto text-[11px] leading-relaxed text-muted">
+          <p>{t('hint', { min: CINEMA_MIN_PHOTOS, max: CINEMA_MAX_PHOTOS })}</p>
+          <p className="hidden sm:block">
+            {t(order ? 'orderNoteCustom' : chronological ? 'orderNote' : 'importOrder')}
+          </p>
+        </div>
+        <TermButton variant="line" onClick={onClose}>
+          {t('cancel')}
+        </TermButton>
+        <TermButton variant="solid" disabled={!valid} onClick={() => onConfirm(ids, chronological)}>
+          {t('confirm', { count })}
+        </TermButton>
+      </footer>
+    </TermDialog>
   )
 }

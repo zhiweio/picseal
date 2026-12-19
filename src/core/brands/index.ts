@@ -35,7 +35,7 @@ export const BRANDS: BrandDef[] = [
   },
   {
     id: 'pentax',
-    match: ['pentax', 'ricoh imaging'],
+    match: ['pentax'],
     name: 'Pentax',
     logo: '/brands/pentax.png',
     glyph: { numerals: { pattern: MARK_SUFFIX, family: 'archivo', weight: 700, spacing: 0.06 } } // K-1 Mark II / K-3 Mark III
@@ -163,6 +163,10 @@ export const DEFAULT_LOGO = '/brands/default-hd.png'
 export function matchBrand(make?: string, model?: string): BrandDef | undefined {
   const hay1 = (make ?? '').toLowerCase()
   const hay2 = (model ?? '').toLowerCase()
+  // GR and Pentax bodies can report the same RICOH IMAGING COMPANY maker.
+  if (hay1.includes('ricoh') && /^\s*(?:pentax\b|k-\w|645[dz]\b)/.test(hay2)) {
+    return BRANDS.find((brand) => brand.id === 'pentax')
+  }
   if (hay1) {
     for (const brand of BRANDS) {
       if (brand.match.some((kw) => hay1.includes(kw))) return brand

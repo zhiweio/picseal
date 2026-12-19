@@ -1,5 +1,9 @@
 # 内置背景音乐 / Built-in BGM
 
+- 曲目：**PICSEAL Darkroom Score V2**
+- 制作：PICSEAL，程序化合成原创配乐，用于本项目的本地默认放映音轨
+- 许可：本仓库项目内使用
+
 - 曲目：**Komiku — Childhood scene**
 - 时长：约 140 秒，128kbps MP3（OGG Vorbis 转码）
 - 许可：**CC0 1.0（公有领域）**，来自 Wikimedia Commons

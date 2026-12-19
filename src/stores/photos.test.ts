@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { usePhotos, type PhotoItem } from './photos'
+import { removePhotos, restorePhotos, usePhotos, type PhotoItem } from './photos'
 
 /** node 环境无真实 File/解码，测试只关注 remove/restore 的状态机 */
 function item(id: string, thumbUrl?: string): PhotoItem {
@@ -24,6 +24,20 @@ const seed = () => {
 
 describe('usePhotos remove/restore（移除与撤销）', () => {
   beforeEach(seed)
+
+  it('undoes grouped sheet moves in reverse while preserving active and reference ids', () => {
+    usePhotos.setState({
+      items: [item('a', 'blob:a'), item('b', 'blob:b'), item('c', 'blob:c'), item('d', 'blob:d')],
+      sortMode: 'import'
+    })
+    const bin = removePhotos(['b', 'd'])
+    expect(usePhotos.getState().currentId).toBe('c')
+    bin.push(...removePhotos(['a', 'c']))
+    expect(usePhotos.getState().currentId).toBeNull()
+    restorePhotos(bin)
+    expect(usePhotos.getState().items.map((p) => p.id)).toEqual(['a', 'b', 'c', 'd'])
+    expect(usePhotos.getState()).toMatchObject({ currentId: 'b', sampleId: 'a' })
+  })
 
   it('remove 移除条目；非当前张不影响 currentId/sampleId', () => {
     usePhotos.getState().remove('c')

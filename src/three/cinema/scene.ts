@@ -1,37 +1,43 @@
 /**
  * 放映室场景 —— 浮空投影仪器 + 顺时针循环队列（与 wall/ArchiveWallScene 同套生命周期骨架）。
  *
- * 深空雾景中一台 Eumig 高精放映机（PBR 扫描件）浮空居左，镜头对准居中放大的
- * photo-case 玻璃卡（复用落地页卡装配 + 全玻璃化配方）——受映面为自发光幕面
- * （引擎画布直出，所见即所录）。照片集为顺时针滑盘：队首（右端）逐张出队、
+ * 深空雾景中一台 Eumig 高精放映机（本地参数化建模）浮空居左，镜头对准一面巨型
+ * 吸光影院银幕。银幕外围保留深色布面尺度，中央只开启一块较小的真实投影窗口，
+ * 由低频 GLSL 布面扰动模拟轻微空气流动。受映面为自发光幕面（引擎画布直出，所见即所录）。
+ * 照片集为顺时针滑盘：队首（右端）逐张出队、
  * 沿弧绕银幕右侧滑入片门；放映中的帧驻留片门，换片时化作光影沿光路散去
- * （永不回队尾）；谢幕时整条作品集波浪式散尽。主卡玻璃/聚光与 land 墙面
- * 完全同构（磨砂透射 + 每帧跟随聚光），光锥与尘埃止步于幕面之前。
+ * （永不回队尾）；谢幕时整条作品集波浪式散尽。光锥与尘埃止步于幕面之前。
  */
 import * as THREE from 'three'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
-import { BokehPass } from 'three/addons/postprocessing/BokehPass.js'
-import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js'
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
+import { createProjector, type ProjectorRig, LENS_LOCAL, EXIT_PUPIL, EXIT_RAIL } from './projector'
+import {
+  ProjectorFraming,
+  CARD_POS,
+  CARD_SCALE,
+  PROJECTOR_POS,
+  PROJECTOR_SCALE,
+  STAGE_POS,
+  CINEMA_SCREEN_WIDTH,
+  CINEMA_SCREEN_HEIGHT,
+  CINEMA_PROJECTION_WIDTH,
+  CINEMA_PROJECTION_HEIGHT
+} from './framing'
+import { Darkroom, reflectedObject } from './darkroom'
+import { createRhineEnvironment } from '../wall/environment'
 import { configurePhotoGlass, createHeroPrintMaterial } from '../wall/materials'
-import { loadCaseTemplate } from '../wall/card'
-import { mediaUrl } from '@/core/media-url'
+import { CARD, PRINT, loadCaseTemplate, type CaseTemplate, type CaseSurface } from '../wall/card'
 import { CardAppearance } from '../wall/glass'
 import { SelectionLighting } from '../wall/lighting'
 import { damp, smooth, spring, type Spring } from '../wall/motion'
 import { ThemeTransition } from '../wall/theme-transition'
 import { CINEMA_HEIGHT, CINEMA_WIDTH } from '../../core/cinema/timeline'
-import { CINEMA_PROJECTOR_ASSET } from './asset'
 
 export type CinemaTheme = 'night' | 'day'
 export type CinemaQuality = 'performance' | 'high'
 
 export interface CinemaSceneOptions {
   container: HTMLElement
-  /** 放映引擎的主画布（1920×1080）——银幕幕面纹理源（原生 16:9） */
+  /** 放映引擎的主画布——中央投影窗口纹理源，支持横幅/方形/竖屏 */
   screenCanvas: HTMLCanvasElement
   /** 胶片队列缩略图（时间轴顺序）；空数组则不建队列 */
   stripThumbs: Array<{ id: string; url: string }>
@@ -42,22 +48,16 @@ export interface CinemaSceneOptions {
 }
 
 /* ── 布局常量（three 坐标）：受映卡为主角居中放大，放映机退左下，队列悬于上方深处 ── */
-const CARD_POS = new THREE.Vector3(0.3, 1.62, -3.8)
-const CARD_SCALE = 1.5
-const PROJECTOR_POS = new THREE.Vector3(-3.8, -0.65, 1.4)
-const PROJECTOR_SCALE = 1.15
-/** Eumig 归一化后的镜头前脸本地位（art/prepare_projector_glb.py 计算基准） */
-const LENS_LOCAL = new THREE.Vector3(-0.27, -0.15, -1.25)
-/** 开机归位弧的控制点（舞台位 → 沉降 → 左下角Home） */
-const RETURN_ARC_CTRL = new THREE.Vector3(-1.7, -1.25, 0.8)
-const FOV = 42
+const RETURN_ARC_CTRL = new THREE.Vector3(-1.9, -0.88, 1.13)
+const FOV = 29
 const ENTER_SECONDS = 2.8
 /** 队列出队飞行时长（幻灯片硬切换片瞬间的送片动效） */
 const FLIGHT_SECONDS = 0.9
 /** 队列 mini 卡基准缩放（photo-case 原生 4.45 宽 → ≈1.07） */
 const FRAME_SCALE = 0.24
 /** 片门驻留缩放（飞行末态，无缝衔接） */
-const GATE_SCALE = 0.26
+const TUNGSTEN = new THREE.Color('#ffd78b')
+const GATE_SCALE = 0.125
 /** 光影消散时长 */
 const DISSOLVE_SECONDS = 0.6
 
@@ -86,13 +86,6 @@ interface StripFrame {
   shellSwaps: Array<[THREE.Mesh, THREE.Material]>
 }
 
-interface ProjectorRig {
-  root: THREE.Group
-  reelSupply: THREE.Object3D | null
-  reelTakeup: THREE.Object3D | null
-  focusRing: THREE.Object3D | null
-}
-
 export class CinemaScene {
   usable = true
   private disposed = false
@@ -100,16 +93,27 @@ export class CinemaScene {
   private readonly renderer!: THREE.WebGLRenderer
   private readonly scene = new THREE.Scene()
   private readonly camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 120)
-  private composer: EffectComposer | null = null
-  private bokeh: BokehPass | null = null
-  private readonly clock = new THREE.Clock()
+  private readonly clock = new THREE.Timer()
   private frame = 0
-  private lastFrameAt = 0
-  private watchdog: number | null = null
+  readonly loaded!: Promise<void>
+  private projectorYaw = 0
+  private projectorPitch = 0
   private resizeObserver: ResizeObserver | null = null
   private listeners: Array<[EventTarget, string, EventListenerOrEventListenerObject]> = []
 
+  private environment!: THREE.WebGLRenderTarget
+  private darkroom!: Darkroom
+  private hero!: THREE.SpotLight
+  private readonly spill = { value: new THREE.Color('#24394b') }
+  private readonly beams = new THREE.Group()
+  private readonly beamUp = new THREE.Vector3(0, 1, 0)
+  private beamLength = 1
+  private stripVersion = 0
   private screenTexture: THREE.CanvasTexture | null = null
+  private readonly screenBackdropUniforms = {
+    uTime: { value: 0 },
+    uMotion: { value: 0.55 }
+  }
   /** 落地页同款：磨砂→清澈揭示 + 抬升调色板；光柱散射着色 */
   private readonly appearance = new CardAppearance()
   private projecting = false
@@ -126,7 +130,7 @@ export class CinemaScene {
   /** 放映光束主光：镜头 → 幕心，玻璃棱边的真实照明来源（放映时淡入） */
   private beamLight: THREE.SpotLight | null = null
   /** SelectionLighting 聚光的主题基准强度（放映时让位压暗） */
-  private spotBase = 1
+  private readonly spotBase = { value: 2200 }
   /** 银幕回波染色：低频采样引擎画布均色（8×8 离屏），让房间被电影"染"色 */
   private frameSampleCanvas: HTMLCanvasElement | null = null
   private frameSampleAt = 0
@@ -152,8 +156,7 @@ export class CinemaScene {
   private enterT = 0
   private readonly parallaxYaw = spring(0)
   private readonly parallaxElev = spring(0)
-  private readonly camAim = new THREE.Vector3(0.3, 1.6, -1.8)
-  private readonly baseYaw = -0.14
+  private readonly framing = new ProjectorFraming()
   private readonly lensWorld = new THREE.Vector3()
 
   /* ── 开机仪式：放映机居中 → 启动（盘起转/片门灯白炽颤亮）→ 丝滑归位 → 开灯投影 ── */
@@ -166,11 +169,7 @@ export class CinemaScene {
   private bootResolve: (() => void) | null = null
   private readonly projectorHome = PROJECTOR_POS.clone()
   /** 舞台位：画面中央、受映卡之前（卡退为背景） */
-  private readonly projectorStage = new THREE.Vector3(0.35, 0.42, -0.15)
-  private readonly bootAim = new THREE.Vector3(0.35, 0.9, -0.15)
-  private readonly bootAimEff = new THREE.Vector3()
-  /** 悬浮滚轮推近时的取景中心（camAim → CARD_POS 的阻尼插值） */
-  private readonly zoomAim = new THREE.Vector3()
+  private readonly projectorStage = STAGE_POS
   /** 片门灯珠（加色光晕）：白炽颤亮/放映常亮的可读光源 */
   private lampGlow: THREE.Sprite | null = null
   private musicLevel = 0
@@ -187,7 +186,7 @@ export class CinemaScene {
     let renderer: THREE.WebGLRenderer
     try {
       renderer = new THREE.WebGLRenderer({
-        antialias: opts.quality === 'performance',
+        antialias: true,
         alpha: false,
         powerPreference: 'high-performance'
       })
@@ -198,9 +197,9 @@ export class CinemaScene {
       return
     }
     this.renderer = renderer
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping
-    this.renderer.toneMappingExposure = 1.1
-    this.renderer.transmissionResolutionScale = opts.quality === 'performance' ? 0.5 : 1
+    this.clock.connect(document)
+    this.renderer.toneMapping = THREE.NoToneMapping
+    this.renderer.transmissionResolutionScale = 1
     this.renderer.domElement.style.display = 'block'
     this.renderer.domElement.style.position = 'absolute'
     this.renderer.domElement.style.inset = '0'
@@ -214,20 +213,22 @@ export class CinemaScene {
     this.scene.background = new THREE.Color('#07111f')
     this.scene.fog = new THREE.Fog('#07111f', 9, 28)
 
-    const pmrem = new THREE.PMREMGenerator(this.renderer)
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
-    pmrem.dispose()
+    this.environment = createRhineEnvironment(this.renderer)
+    this.scene.environment = this.environment.texture
+    this.darkroom = new Darkroom(this.scene, this.spill, this.framing.screen)
 
     this.buildLights()
-    if (opts.quality === 'high') this.buildComposer()
-
-    this.camera.position.set(-2.2, 2.9, 14.8)
-    this.camera.lookAt(this.camAim)
+    this.scene.traverse((child) => {
+      if (child instanceof THREE.Light) reflectedObject(child)
+    })
+    this.renderer.shadowMap.enabled = opts.quality === 'high'
+    this.renderer.shadowMap.type = THREE.PCFShadowMap
+    this.renderer.shadowMap.autoUpdate = false
 
     this.setTheme(opts.theme, false)
     this.bind(opts.container)
     this.resize()
-    void this.loadScene()
+    this.loaded = this.loadScene()
     this.start()
   }
 
@@ -246,18 +247,25 @@ export class CinemaScene {
 
     // 冷侧逆光：勾出机身右缘高光轮廓。紧贴放映机右前低位（range 12）——
     // 悬于高处的队列弧带在射程外，不再被冷光打出滑动亮边。
-    const rim = new THREE.PointLight('#bcd4ff', 45, 12, 2)
-    rim.position.set(-1.5, 0.6, 3.5)
+    const rim = new THREE.PointLight('#b0d5ff', 13, 9, 2)
+    rim.position.set(-3.7, 2.65, -3.2)
     this.scene.add(rim)
     // 机身专属软主光：从左前上方打亮塔身与盘面（半角收窄到 0.68，半影不扫队列）
-    const hero = new THREE.SpotLight('#f4ecff', 60 * 64, 0, 0.68, 0.7, 2)
-    hero.position.set(-6.5, 5.5, 5.5)
+    const hero = new THREE.SpotLight('#fff0dd', 47, 11, 0.68, 0.79, 2)
+    hero.position.set(-4.7, 3.3, 3.7)
     hero.target.position.copy(PROJECTOR_POS).add(new THREE.Vector3(0, 0.4, 0))
-    hero.castShadow = false
+    this.hero = hero
+    hero.castShadow = true
+    hero.shadow.mapSize.set(1024, 1024)
+    hero.shadow.camera.near = 0.85
+    hero.shadow.camera.far = 11
+    hero.shadow.bias = -0.00013
+    hero.shadow.normalBias = 0.004
+    hero.shadow.radius = 2
     this.scene.add(hero, hero.target)
     // 机身前脸补光（静态点光：不随时间/相机移动，不会产生游走高光）
-    const front = new THREE.PointLight('#fff2e4', 40, 11, 2)
-    front.position.set(-1.4, 2.6, 0.8)
+    const front = new THREE.PointLight('#fff2e4', 5, 7, 2)
+    front.position.set(0.3, 2.3, 3.9)
     this.scene.add(front)
     // 片门暖光：帧被光吞没的位置
     const gate = new THREE.PointLight('#ffd9a0', 0, 5, 2)
@@ -296,129 +304,214 @@ export class CinemaScene {
     this.lampGlow = glow
   }
 
-  private buildComposer(): void {
-    const composer = new EffectComposer(this.renderer)
-    composer.addPass(new RenderPass(this.scene, this.camera))
-    const bokeh = new BokehPass(this.scene, this.camera, { focus: 11, aperture: 0.00016, maxblur: 0.005 })
-    composer.addPass(bokeh)
-    composer.addPass(new SMAAPass())
-    composer.addPass(new OutputPass())
-    this.composer = composer
-    this.bokeh = bokeh
-  }
-
   /* ── 异步装配：影院银幕 + 放映机 + 光锥尘埃 + 循环队列 ── */
 
+  private caseTemplate: Promise<CaseTemplate> | null = null
+
   private async loadScene(): Promise<void> {
-    try {
-      await Promise.all([this.buildCard(), this.loadProjector()])
-      if (this.disposed) return
-      this.buildBeam()
-      void this.buildStrip(this.opts.stripThumbs)
-      this.opts.stripThumbs = []
-    } catch (error) {
-      console.warn('[picseal] 放映室布景加载失败', error)
-    }
+    this.loadProjector()
+    await this.buildCard()
+    if (this.disposed) return
+    this.buildBeam()
+    if (this.opts.stripThumbs.length && !this.stripVersion) await this.buildStrip(this.opts.stripThumbs)
+    this.opts.stripThumbs = []
   }
 
-  /** 受映面 = 落地页 photo-case 玻璃卡（全玻璃化配方）；印刷位为自发光幕面 */
+  /** 主银幕。放映状态使用真正的影院幕布，不复用档案墙相框作为主画面容器。 */
   private async buildCard(): Promise<void> {
-    const template = await loadCaseTemplate()
-    if (this.disposed) {
-      template.dispose()
-      return
+    if (this.disposed) return
+    const card = new THREE.Group()
+    card.userData.cinemaScreen = true
+    const screenWidth = CINEMA_PROJECTION_WIDTH
+    const screenHeight = CINEMA_PROJECTION_HEIGHT
+    const maskWidth = screenWidth + .14
+    const maskHeight = screenHeight + .14
+    const centerY = CARD.centerY
+    // One large, dark acoustic screen wall. The projected image is deliberately
+    // smaller than the wall, creating the scale of a premium giant-screen room.
+    const backdropGeometry = new THREE.PlaneGeometry(CINEMA_SCREEN_WIDTH, CINEMA_SCREEN_HEIGHT, 48, 20)
+    const backdropPositions = backdropGeometry.getAttribute('position')
+    for (let i = 0; i < backdropPositions.count; i += 1) {
+      const x = backdropPositions.getX(i) / (CINEMA_SCREEN_WIDTH / 2)
+      backdropPositions.setZ(i, 0.055 * x * x)
     }
-    const card = template.buildAssembly()
-    this.card = card
-    // 落地页选中卡同款：三表面注册高配调色板 → prepare 注入揭示/有界磨砂着色 → 常驻"已抬起 + 全清澈"。
-    // land 的"通透"来自 transmission 透射而非低粗糙度：表面永远磨砂（roughness ≥0.3，
-    // 永不成抛光塑料），因此高光柔和稳定 —— 这是 land 卡平静质感的全部来源。
-    // 不带任何场景专属玻璃覆盖、不做一次性静态聚光：聚光每帧跟随相机（见 update），
-    // 与 land 墙面完全同构。
-    for (const part of template.parts) {
-      const high = new THREE.MeshPhysicalMaterial()
-      configurePhotoGlass(part.surface, high)
-      this.appearance.register(part.surface, high)
-    }
-    this.appearance.prepare(card)
-    this.appearance.apply(card, 1)
-    this.appearance.setClarity(card, 1)
+    backdropGeometry.computeVertexNormals()
+    const backdropMaterial = new THREE.ShaderMaterial({
+      uniforms: this.screenBackdropUniforms,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      vertexShader: `
+        uniform float uTime;
+        uniform float uMotion;
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          vec3 p = position;
+          float edge = smoothstep(.08, 1., abs(position.x) / ${CINEMA_SCREEN_WIDTH / 2});
+          float waveA = sin(uTime * .48 + position.y * 2.2 + position.x * 1.15);
+          float waveB = sin(uTime * .77 + position.y * 4.7 - position.x * 1.8);
+          p.z += (waveA * .010 + waveB * .004) * (.25 + edge * .75) * uMotion;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.);
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform float uMotion;
+        varying vec2 vUv;
+        void main() {
+          float edge = min(min(vUv.x, 1. - vUv.x), min(vUv.y, 1. - vUv.y));
+          float fade = smoothstep(0., .105, edge);
+          float fold = sin(vUv.x * 5.2 + sin(vUv.y * 2.4 + uTime * .12) * .5 + uTime * .06);
+          float grain = sin(vUv.x * 71. + vUv.y * 47. + uTime * .04) * .0025;
+          float shimmer = .97 + .03 * sin(uTime * .65 + vUv.x * 4.);
+          vec3 velvet = vec3(.012, .018, .028) * (1. + .055 * fold) * shimmer;
+          velvet += vec3(.0025, .005, .009) * uMotion;
+          velvet += grain;
+          gl_FragColor = vec4(velvet, fade * .66);
+        }
+      `
+    })
+    const backdrop = new THREE.Mesh(backdropGeometry, backdropMaterial)
+    backdrop.position.set(0, centerY, -.1)
+    backdrop.userData.screenBackdrop = true
+    card.add(backdrop)
 
+    const surround = new THREE.Mesh(
+      new THREE.PlaneGeometry(maskWidth, maskHeight),
+      new THREE.MeshPhysicalMaterial({
+        color: '#010207',
+        metalness: 0,
+        roughness: .98,
+        clearcoat: .06,
+        clearcoatRoughness: .9
+      })
+    )
+    surround.position.set(0, centerY, -.025)
+    surround.userData.screenShell = true
+    card.add(surround)
+
+    const screenTexture = new THREE.CanvasTexture(this.opts.screenCanvas)
+    screenTexture.colorSpace = THREE.SRGBColorSpace
+    screenTexture.minFilter = THREE.LinearMipmapLinearFilter
+    screenTexture.generateMipmaps = true
+    screenTexture.anisotropy = 4
+    this.screenTexture = screenTexture
+    const screenMaterial = new THREE.ShaderMaterial({
+      uniforms: {
+        uMap: { value: screenTexture },
+        uAspect: { value: CINEMA_WIDTH / CINEMA_HEIGHT },
+        uTime: { value: 0 },
+        uMotion: { value: 0.5 }
+      },
+      vertexShader: `
+        uniform float uTime;
+        uniform float uMotion;
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          vec3 p = position;
+          float edge = smoothstep(0.08, 1.0, abs(position.x) / ${CINEMA_PROJECTION_WIDTH / 2});
+          float waveA = sin(uTime * .54 + position.y * 2.8 + position.x * 1.3);
+          float waveB = sin(uTime * .92 + position.y * 5.5 - position.x * 1.7);
+          p.z += (waveA * .006 + waveB * .0025) * (.2 + edge * .8) * uMotion;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.);
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D uMap;
+        uniform float uAspect;
+        varying vec2 vUv;
+        void main() {
+          const float screenAspect = 1.7777778;
+          vec2 uv = vUv;
+          float scale = uAspect < screenAspect ? uAspect / screenAspect : screenAspect / uAspect;
+          if (uAspect < screenAspect) uv.x = (uv.x - .5) * scale + .5;
+          else uv.y = (uv.y - .5) * scale + .5;
+          if (uv.x < 0. || uv.x > 1. || uv.y < 0. || uv.y > 1.) {
+            gl_FragColor = vec4(.006, .007, .011, 1.);
+          } else {
+            vec3 color = texture2D(uMap, uv).rgb;
+            float vignette = 1. - .08 * smoothstep(.25, .8, length(vUv - .5));
+            gl_FragColor = vec4(color * vignette, 1.);
+          }
+        }
+      `,
+      toneMapped: false
+    })
+    const screenGeometry = new THREE.PlaneGeometry(screenWidth, screenHeight, 32, 12)
+    const screenPositions = screenGeometry.getAttribute('position')
+    for (let i = 0; i < screenPositions.count; i += 1) {
+      const x = screenPositions.getX(i) / (screenWidth / 2)
+      screenPositions.setZ(i, 0.035 * x * x)
+    }
+    screenGeometry.computeVertexNormals()
+    this.cardPrint = new THREE.Mesh(screenGeometry, screenMaterial)
+    this.cardPrint.position.set(0, centerY, .035)
+    this.cardPrint.userData.print = true
+    card.add(this.cardPrint)
+
+    const edge = new THREE.LineLoop(
+      new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(-screenWidth / 2, -screenHeight / 2, .058),
+        new THREE.Vector3(screenWidth / 2, -screenHeight / 2, .058),
+        new THREE.Vector3(screenWidth / 2, screenHeight / 2, .058),
+        new THREE.Vector3(-screenWidth / 2, screenHeight / 2, .058)
+      ]),
+      new THREE.LineBasicMaterial({ color: '#aeb9c6', transparent: true, opacity: .22, toneMapped: false })
+    )
+    edge.position.y = centerY
+    edge.userData.screenEdge = true
+    card.add(edge)
     card.scale.setScalar(CARD_SCALE)
     card.position.copy(CARD_POS)
-    // 装配几何中心高 1.85 已烘焙 → 拉回使卡片视觉中心落在 CARD_POS
-    card.position.y -= 1.7 * CARD_SCALE
-    // 近正面微偏（land 检视卡构图）：大偏转会让巨幅玻璃呈斜置"黑板"观感
-    card.rotation.x = -0.02
-    card.rotation.y = 0.05
+    card.position.y -= CARD.centerY * CARD_SCALE
     this.scene.add(card)
 
-    const texture = new THREE.CanvasTexture(this.opts.screenCanvas)
-    texture.colorSpace = THREE.SRGBColorSpace
-    texture.minFilter = THREE.LinearFilter
-    texture.generateMipmaps = false
-    this.screenTexture = texture
-
-    // 印刷位 = 自发光幕面（真实放映：画面即光源，引擎画布原色直出、观影纯净）。
-    // 引擎画面为原生 16:9 而装裱印刷窗为 4:3：印刷面按 16:9 内接高缩放，
-    // 上下留白透出玻璃装裱（land 的 contain 语义——照片完整、四周透玻璃）
-    this.cardPrint = card.children.find((c) => c.userData.print) as THREE.Mesh | undefined ?? null
-    if (this.cardPrint) {
-      ;(this.cardPrint.material as THREE.Material).dispose()
-      this.cardPrint.material = new THREE.MeshBasicMaterial({ map: texture, toneMapped: false })
-      this.cardPrint.geometry.computeBoundingBox()
-      const box = this.cardPrint.geometry.boundingBox!
-      const printW = box.max.x - box.min.x
-      const printH = box.max.y - box.min.y
-      if (printW > 0 && printH > 0) {
-        const sy = (printW * (CINEMA_HEIGHT / CINEMA_WIDTH)) / printH
-        this.cardPrint.scale.y = sy
-        // 顶点已烘焙进装配空间：绕原点缩放会把画面带中心从 centerY 挪到 centerY·sy，补回
-        this.cardPrint.position.y += ((box.min.y + box.max.y) / 2) * (1 - sy)
-      }
-    }
-
-    // 银幕反弹光：放映时幕面"照亮房间"——回波是队列相框的真实光源
-    // （被银幕照亮 = 玻璃通透），随影片染色
     const bounce = new THREE.PointLight('#fff0e0', 0, 22, 2)
     bounce.position.copy(CARD_POS).add(new THREE.Vector3(0, 0, 1.4))
     this.scene.add(bounce)
     this.screenBounce = bounce
   }
 
-  private async loadProjector(): Promise<void> {
-    // Eumig 高精 GLB（art/prepare_projector_glb.py 归一化）：保留层级与原始 PBR 材质，
-    // 仅提升环境反射强度；旋转件按归一化时的命名钩子查找（盘轴沿 X，绕自身 X 自转）。
-    const gltf = await new GLTFLoader().loadAsync(mediaUrl(CINEMA_PROJECTOR_ASSET))
-    if (this.disposed) return
-    const root = gltf.scene
-    const rig: ProjectorRig = { root, reelSupply: null, reelTakeup: null, focusRing: null }
-    root.traverse((object) => {
-      const name = object.name ?? ''
-      if (!rig.reelSupply && name.includes('ReelSupply')) rig.reelSupply = object
-      else if (!rig.reelTakeup && name.includes('ReelTakeup')) rig.reelTakeup = object
-      else if (!rig.focusRing && name.includes('FocusRing')) rig.focusRing = object
-      if (object instanceof THREE.Mesh) {
-        const materials = Array.isArray(object.material) ? object.material : [object.material]
-        for (const material of materials) {
-          if (material && 'envMapIntensity' in material) {
-            ;(material as THREE.MeshStandardMaterial).envMapIntensity = 1.1
-          }
-        }
+  private disposeProjector(root: THREE.Group) {
+    const maps = new Set<THREE.Texture>()
+    root.traverse((node) => {
+      if (!(node instanceof THREE.Mesh)) return
+      node.geometry.dispose()
+      for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
+        for (const map of Object.values(material)) if (map instanceof THREE.Texture) maps.add(map)
+        material.dispose()
       }
     })
+    const decoded = new Set<ImageBitmap>()
+    for (const map of maps) {
+      if (typeof ImageBitmap !== 'undefined' && map.image instanceof ImageBitmap) decoded.add(map.image)
+      map.dispose()
+    }
+    for (const image of decoded) image.close()
+  }
 
-    // 机身整体朝向银幕（3/4 前侧视角面向相机），镜头锥指向幕心
+  private loadProjector() {
+    const rig = createProjector()
+    const { root } = rig
     root.position.copy(PROJECTOR_POS)
     root.scale.setScalar(PROJECTOR_SCALE)
-    const lensGuess = LENS_LOCAL.clone().multiplyScalar(PROJECTOR_SCALE).add(PROJECTOR_POS)
-    const aim = CARD_POS.clone().sub(lensGuess).normalize()
-    root.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), aim)
-    this.lensWorld
-      .copy(LENS_LOCAL)
-      .multiplyScalar(PROJECTOR_SCALE)
-      .applyQuaternion(root.quaternion)
-      .add(PROJECTOR_POS)
+    // Aim around the actual optical centre. Euler YXZ keeps the base free of roll.
+    for (let pass = 0; pass < 4; pass++) {
+      this.lensWorld
+        .copy(LENS_LOCAL)
+        .multiplyScalar(PROJECTOR_SCALE)
+        .applyQuaternion(root.quaternion)
+        .add(PROJECTOR_POS)
+      const target = this.tmpV.copy(CARD_POS).sub(this.lensWorld)
+      this.projectorYaw = Math.atan2(target.x, target.z)
+      this.projectorPitch = -Math.atan2(target.y, Math.hypot(target.x, target.z))
+      root.rotation.set(this.projectorPitch, this.projectorYaw, 0, 'YXZ')
+    }
+    root.updateMatrixWorld()
+    this.lensWorld.copy(LENS_LOCAL).applyMatrix4(root.matrixWorld)
+    reflectedObject(root)
     this.scene.add(root)
     this.projector = rig
   }
@@ -426,30 +519,30 @@ export class CinemaScene {
   /* ── 光锥 + 尘埃（镜头 → 幕心，幕前收束） ── */
 
   private buildBeam(): void {
-    const start = this.lensWorld.clone()
-    const end = CARD_POS.clone()
-    const dir = end.clone().sub(start)
-    const length = dir.length()
-    dir.normalize()
-    const mid = start.clone().add(end).multiplyScalar(0.5)
-    // 光影消散的行进方向（镜头 → 幕心）：播完的帧化作光影沿光路散去
-    this.beamDir.copy(dir)
+    // Build both coaxial cones in the optical carriage's local +Y direction.
+    // The hinge tracks the screen when portrait layouts lift it above the reels.
+    const start = new THREE.Vector3()
+    const length = (this.beamLength = this.lensWorld.distanceTo(CARD_POS))
+    const dir = this.beamUp
+    const end = dir.clone().multiplyScalar(length)
+    const mid = start.clone().lerp(end, 0.3)
 
     const uniforms = {
-      uIntensity: { value: 0.5 },
+      uIntensity: { value: 0 },
+      uCore: { value: 0 },
       uWarm: { value: new THREE.Color('#ffe8c4') }
     }
     // 收界：投影几何决定了"朝银幕汇聚"的任何元素在后段都会落入卡片的屏幕
     // 投影区 —— 锥体止于全程 60%、后段自 35% 起加速消散，视觉上是"镜头旁
     // 的光轴 + 近场薄雾"，不再斜穿卡片边缘、不再把光洒上画面
     const beam = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.55, 0.06, length * 0.6, 64, 1, true),
+      new THREE.CylinderGeometry(1.03, 0.097, length * 0.6, 64, 1, true),
       new THREE.ShaderMaterial({
         uniforms,
         transparent: true,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
-        side: THREE.DoubleSide,
+        side: THREE.FrontSide,
         vertexShader: /* glsl */ `
           varying vec2 vUvBeam;
           varying vec3 vNormalW;
@@ -468,20 +561,37 @@ export class CinemaScene {
           varying vec3 vViewDir;
           uniform float uIntensity;
           uniform vec3 uWarm;
+          uniform float uCore;
           void main() {
             // 真实投影的薄雾：近镜头可见、后段过半即加速收束淡出（幕不泛光、不越卡面）
-            float axial = pow(1.0 - vUvBeam.y, 1.35);
-            float approach = smoothstep(1.0, 0.35, vUvBeam.y);
-            float grazing = 1.0 - abs(dot(normalize(vNormalW), normalize(vViewDir)));
-            float alpha = axial * approach * (0.14 + 0.6 * grazing) * uIntensity;
-            gl_FragColor = vec4(uWarm * alpha, alpha);
+            float t=vUvBeam.y;
+            float projected=clamp(dot(normalize(vNormalW),normalize(vViewDir)),0.,1.);
+            float thickness=smoothstep(0.,.9,projected);
+            float scatter=pow(thickness,mix(1.45,.85,uCore));
+            float axial=exp(-t*mix(2.3,3.38,uCore));
+            float approach=1.-smoothstep(.21,.82,t);
+            float caustic=exp(-t*19.)*.72;
+            float shaft=1.+.038*sin(48.*vUvBeam.x)+.09*cos(37.*vUvBeam.x);
+            float alpha=(axial*approach*shaft+caustic)*scatter*uIntensity;
+            gl_FragColor=vec4(uWarm,alpha*mix(.36,.805,uCore));
           }
         `
       })
     )
     beam.position.copy(mid)
     beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone())
-    this.scene.add(beam)
+    const coreMaterial = beam.material.clone()
+    coreMaterial.uniforms.uIntensity = uniforms.uIntensity
+    coreMaterial.uniforms.uCore!.value = 1
+    coreMaterial.uniforms.uWarm!.value.set('#ffdfae')
+    const core = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.26, 0.058, length * 0.56, 48, 1, true),
+      coreMaterial
+    )
+    core.position.copy(start).lerp(end, 0.28)
+    core.quaternion.copy(beam.quaternion)
+    this.beams.add(beam, core)
+    this.scene.add(this.beams)
     this.beamMaterial = beam.material as THREE.ShaderMaterial
     // 放映光束主光锥角：覆盖整卡玻璃框（半对角 ~4.2 + 余量），幕面本体是
     // 自发光不受光——宽锥只照亮玻璃与机身，画面零干扰
@@ -532,7 +642,7 @@ export class CinemaScene {
             p.y += sin(uTime * 0.22 + aSeed * 6.2831) * 0.12;
             p.x += sin(uTime * 0.16 + aSeed * 12.56) * 0.08;
             vec4 mv = modelViewMatrix * vec4(p, 1.0);
-            gl_PointSize = (1.4 + 2.6 * fract(aSeed * 7.31)) * (110.0 / max(1.0, -mv.z));
+            gl_PointSize = (1.1 + 2.34 * fract(aSeed * 7.31)) * (16.0 / max(1.0, -mv.z));
             vTwinkle = 0.45 + 0.55 * sin(uTime * (0.5 + aSeed * 1.7) + aSeed * 40.0);
             gl_Position = projectionMatrix * mv;
           }
@@ -543,14 +653,14 @@ export class CinemaScene {
           varying float vTwinkle;
           void main() {
             float d = length(gl_PointCoord - vec2(0.5));
-            float mask = smoothstep(0.5, 0.12, d);
+            float mask = 1.-smoothstep(.12,.5,d);
             gl_FragColor = vec4(uWarm, mask * vTwinkle * uIntensity * 0.3);
           }
         `
       })
     )
     dust.frustumCulled = false
-    this.scene.add(dust)
+    this.beams.add(dust)
     this.dustMaterial = dust.material as THREE.ShaderMaterial
   }
 
@@ -559,26 +669,43 @@ export class CinemaScene {
   /** 光路方向（buildBeam 时定）：光影消散的行进轴 */
   private readonly beamDir = new THREE.Vector3(0, 0, -1)
 
-  /** 队列共享的三表面玻璃材质（落地页墙阵列同款配方：configurePhotoGlass + 光柱散射着色） */
+  /** Shared finishes for the miniature cases. */
   private stripShellMaterials: Map<string, THREE.MeshPhysicalMaterial> = new Map()
 
-  private shellMaterial(surface: string): THREE.MeshPhysicalMaterial {
+  private shellMaterial(surface: CaseSurface): THREE.MeshPhysicalMaterial {
     const hit = this.stripShellMaterials.get(surface)
     if (hit) return hit
     const material = new THREE.MeshPhysicalMaterial()
     configurePhotoGlass(surface, material)
-    material.onBeforeCompile = (shader) => this.selectionLighting?.shade(shader, surface)
-    material.customProgramCacheKey = () => `cinema-strip-shell-${surface}`
+    this.appearance.bindSurface(surface, material)
     this.stripShellMaterials.set(surface, material)
     return material
   }
 
   /** 队列弧带槽位（t ∈ [0,1]，t=0 左端 / t=1 右端）：悬于银幕上方深处，屏占小不遮幕 */
-  private arcSlot(t: number, out: THREE.Vector3): THREE.Vector3 {
-    return out.set(
-      -5.3 + 10.3 * t,
-      6.4 - 1.5 * smooth(t) + 0.5 * Math.sin(t * Math.PI),
-      -8.4 - 1.4 * Math.sin(t * Math.PI)
+  private arcSlot(t: number, out: THREE.Vector3) {
+    // Resolve the rising arc inside the viewfinder, in the space between the
+    // top of the print and the timecode. Its centre recedes behind both ends.
+    const z = 22.5 + 4.45 * Math.sin(Math.PI * t)
+    const hudHeight = this.renderer.domElement.clientHeight
+    const bend = THREE.MathUtils.lerp(0.252, 0.157, this.framing.portrait)
+    const rise = THREE.MathUtils.lerp(0.131, 0.105, this.framing.portrait)
+    const y = Math.max(rise, 65 / Math.max(310, hudHeight)) + bend * (t - 0.58) ** 2
+    const span = z * Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5))
+    return out
+      .set((t - 0.5) * 1.746 * span * this.camera.aspect, (1 - 2 * y) * span, -z)
+      .applyMatrix4(this.camera.matrixWorld)
+  }
+
+  private stripScale(t: number) {
+    const z = 22.5 + 4.45 * Math.sin(Math.PI * t)
+    const height = 2 * z * Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5))
+    return (
+      height *
+      Math.min(
+        0.063 / CARD.height,
+        (0.78 * this.camera.aspect) / (CARD.width * Math.max(1, this.strips.length - 1))
+      )
     )
   }
 
@@ -597,33 +724,33 @@ export class CinemaScene {
   }
 
   private async buildStrip(thumbs: CinemaSceneOptions['stripThumbs']): Promise<void> {
+    const version = ++this.stripVersion
     this.clearStrip()
     if (thumbs.length === 0) return
-    const template = await loadCaseTemplate()
-    if (this.disposed) return
-    const loader = new THREE.TextureLoader()
+    const template = await (this.caseTemplate ??= loadCaseTemplate())
+    if (this.disposed || version !== this.stripVersion) return
     thumbs.forEach((thumb, index) => {
       const group = template.buildAssembly()
       for (const child of group.children) {
         const mesh = child as THREE.Mesh
-        const surface = mesh.userData.surface as string | undefined
+        const surface = mesh.userData.surface as CaseSurface | undefined
         if (surface) {
           ;(mesh.material as THREE.Material).dispose()
           mesh.material = this.shellMaterial(surface)
         } else if (mesh.userData.print) {
           ;(mesh.material as THREE.Material).dispose()
-          mesh.material = createHeroPrintMaterial(
-            new THREE.Texture(),
-            (shader) => this.selectionLighting?.shadePrint(shader)
-          )
+          mesh.material = createHeroPrintMaterial(new THREE.Texture(), {
+            texture: { value: null },
+            mix: { value: 0 }
+          })
         }
       }
       group.scale.setScalar(FRAME_SCALE)
-      group.position.y -= 1.85 * FRAME_SCALE
+      for (const mesh of group.children) mesh.position.y -= CARD.centerY
       // 顺时针：index 0（首张放映）在弧带右端（队首），依次向左排开
       this.queueSlot(index, thumbs.length, this.tmpV)
       group.position.add(this.tmpV)
-      group.lookAt(0.3, 1.9, 9.6)
+      group.lookAt(0.3, 1.4, 9.6)
       this.scene.add(group)
 
       const photo = group.children.find((c) => c.userData.print) as THREE.Mesh
@@ -639,26 +766,30 @@ export class CinemaScene {
         dissolve: null,
         shellSwaps: []
       })
-      loader.load(
-        thumb.url,
-        (texture) => {
-          if (this.disposed) {
-            texture.dispose()
-            return
-          }
-          texture.colorSpace = THREE.SRGBColorSpace
-          const print = photo.material as THREE.MeshLambertMaterial
-          print.map = texture
-          print.needsUpdate = true
-        },
-        undefined,
-        () => {
-          /* 单帧加载失败保留底色 */
-        }
-      )
+      this.loadPrint(photo, thumb.url, version)
     })
     this.queueIds = this.strips.map((f) => f.id)
     this.activeId = null
+  }
+
+  private loadPrint(photo: THREE.Mesh, url: string, version: number) {
+    if (photo.userData.url === url || !url) return
+    photo.userData.url = url
+    new THREE.TextureLoader().load(url, (texture) => {
+      if (this.disposed || version !== this.stripVersion || photo.userData.url !== url) {
+        texture.dispose()
+        return
+      }
+      texture.colorSpace = THREE.SRGBColorSpace
+      const mat = photo.material as THREE.MeshLambertMaterial
+      mat.map?.dispose()
+      mat.map = texture
+      mat.needsUpdate = true
+      const source = texture.image as HTMLImageElement
+      const ratio = source.width / source.height / (PRINT.width / PRINT.height)
+      photo.scale.set(Math.min(1, ratio), Math.min(1, 1 / ratio), 1)
+      photo.position.set(PRINT.x * (1 - photo.scale.x), -PRINT.y * photo.scale.y, 0)
+    })
   }
 
   private clearStrip(): void {
@@ -666,18 +797,11 @@ export class CinemaScene {
       // 先还原共享壳（消散克隆壳随帧销毁）
       this.restoreShells(frame)
       this.scene.remove(frame.group)
-      frame.group.traverse((obj) => {
-        if (!(obj instanceof THREE.Mesh)) return
-        obj.geometry.dispose()
-        const material = obj.material
-        // 共享壳材质（stripShellMaterials）不随单帧销毁
-        if (material instanceof THREE.Material && !this.stripShellMaterials.has(material.name)) {
-          if (this.stripShellMaterials.get((obj.userData as { surface?: string }).surface ?? '') === material) return
-          const map = (material as THREE.MeshLambertMaterial).map
-          map?.dispose()
-          material.dispose()
-        }
-      })
+      const { photo } = frame
+      photo.geometry.dispose()
+      const material = photo.material as THREE.MeshLambertMaterial
+      material.map?.dispose()
+      material.dispose()
     }
     this.strips = []
     this.queueIds = []
@@ -750,12 +874,12 @@ export class CinemaScene {
         const warm = smooth(Math.min(1, p / 0.75))
         const flicker = p < 0.82 ? 0.22 + 0.78 * Math.abs(Math.sin(p * 34 + Math.sin(p * 11) * 1.6)) : 1
         this.gateLight.position.copy(this.lensWorldOf(this.tmpV))
-        this.gateLight.intensity = 3.2 * warm * flicker
+        this.gateLight.intensity = 0.165 * warm * flicker
       }
       if (this.lampGlow) {
         const lamp = this.lampGlow.material as THREE.SpriteMaterial
         this.lampGlow.position.copy(this.lensWorldOf(this.tmpV))
-        lamp.opacity = Math.min(1, (this.gateLight?.intensity ?? 0) / 3.2)
+        lamp.opacity = Math.min(1, (this.gateLight?.intensity ?? 0) / 0.19)
         this.lampGlow.scale.setScalar(0.75 + 0.55 * lamp.opacity)
       }
       if (this.bootT >= BOOT_RUN) {
@@ -774,15 +898,14 @@ export class CinemaScene {
       .addScaledVector(RETURN_ARC_CTRL, 2 * q * p)
       .addScaledVector(this.projectorHome, p * p)
     root.position.copy(this.tmpV)
-    this.bootCamMix = 1 - p
+    this.bootCamMix = 0.94 * q
     if (this.bootT >= BOOT_BACK) this.finishBoot(false)
   }
 
   /** 镜头的当前世界位（开机时放映机会移动，片门灯要跟着走） */
   private lensWorldOf(out: THREE.Vector3): THREE.Vector3 {
     if (!this.projector) return out.copy(this.lensWorld)
-    this.projector.root.updateMatrixWorld()
-    return out.copy(LENS_LOCAL).multiplyScalar(PROJECTOR_SCALE).applyMatrix4(this.projector.root.matrixWorld)
+    return this.projector.barrel.localToWorld(out.copy(EXIT_PUPIL))
   }
 
   /** 引擎画布在场景外被更新（如待机海报）后，通知幕面纹理重传 */
@@ -812,7 +935,7 @@ export class CinemaScene {
         b += data[i + 2]!
       }
       this.tmpColor.setRGB(r / n / 255, g / n / 255, b / n / 255, THREE.SRGBColorSpace)
-      this.frameSampleColor.set('#ffffff').lerp(this.tmpColor, 0.45)
+      this.frameSampleColor.set('#dae6ff').lerp(this.tmpColor, 0.85)
     } catch {
       /* 画布不可读时保持上一帧染色 */
     }
@@ -847,7 +970,7 @@ export class CinemaScene {
       frame.group.position.copy(this.tmpV)
     }
     frame.phase = 'flight'
-    frame.flight = { from: frame.group.position.clone(), start: this.clock.elapsedTime }
+    frame.flight = { from: frame.group.position.clone(), start: this.clock.getElapsed() }
   }
 
   /** 谢幕清场：片门驻留帧即刻散去，剩余队列自队首向队尾波浪式化作光影 */
@@ -876,12 +999,12 @@ export class CinemaScene {
     frame.dissolve = {
       from: frame.group.position.clone(),
       fromScale: frame.group.scale.x,
-      start: this.clock.elapsedTime + delay
+      start: this.clock.getElapsed() + delay
     }
     frame.group.visible = true
     for (const child of frame.group.children) {
       const mesh = child as THREE.Mesh
-      const surface = mesh.userData.surface as string | undefined
+      const surface = mesh.userData.surface as CaseSurface | undefined
       const shared = surface ? this.stripShellMaterials.get(surface) : undefined
       if (shared && mesh.material === shared) {
         const ghost = shared.clone()
@@ -906,9 +1029,9 @@ export class CinemaScene {
   }
 
   /** 重建整条队列（再次放映 / 中止复位）：全体归位、显影入场 */
-  resetQueue(): void {
+  resetQueue(skip = 0): void {
     if (this.disposed) return
-    this.queueIds = this.strips.map((f) => f.id)
+    this.queueIds = this.strips.slice(skip).map((f) => f.id)
     this.activeId = null
     this.strips.forEach((frame, k) => {
       this.restoreShells(frame)
@@ -919,8 +1042,9 @@ export class CinemaScene {
       frame.phase = 'queue'
       frame.flight = null
       frame.dissolve = null
-      frame.group.visible = true
-      frame.spawn = spring(0)
+      frame.group.visible = k >= skip
+      if (k < skip) frame.phase = 'gone'
+      frame.spawn = spring(this.opts.reducedMotion ? 1 : 0)
       this.queueSlot(k, this.strips.length, this.tmpV)
       frame.group.position.copy(this.tmpV)
       frame.group.scale.setScalar(FRAME_SCALE * 0.4)
@@ -933,7 +1057,9 @@ export class CinemaScene {
 
   setStripThumbs(thumbs: CinemaSceneOptions['stripThumbs']): void {
     if (this.disposed) return
-    void this.buildStrip(thumbs)
+    if (thumbs.length === this.strips.length && thumbs.every((t, i) => t.id === this.strips[i]?.id)) {
+      thumbs.forEach((thumb, i) => this.loadPrint(this.strips[i]!.photo, thumb.url, this.stripVersion))
+    } else void this.buildStrip(thumbs)
   }
 
   setMusicLevel(level: number): void {
@@ -942,6 +1068,7 @@ export class CinemaScene {
 
   setTheme(theme: CinemaTheme, animate: boolean): void {
     if (!this.usable) return
+    this.opts.theme = theme
     const night = theme === 'night'
     const targets = new ThemeTransition()
     // 放映室是暗室：昼/夜两档背景统一用 land 夜间底色（#07111f 深海军蓝）——
@@ -949,27 +1076,33 @@ export class CinemaScene {
     targets.color(this.scene.background as THREE.Color, '#07111f')
     targets.color((this.scene.fog as THREE.Fog).color, '#07111f')
     targets.color(this.key.color, night ? '#e5f0ff' : '#dfe9ff')
-    targets.number(this.renderer, 'toneMappingExposure', night ? 1.18 : 1.22)
+    targets.number(this.scene, 'environmentIntensity', night ? 0.46 : 0.5)
+    targets.number(this.hemi, 'intensity', night ? 0.46 : 0.52)
+    targets.number(this.key, 'intensity', night ? 0.65 : 0.74)
     // 落地页同款主题联动：玻璃调色板 + hemi/key/env/弹簧聚光全部由两套系统驱动
     this.appearance.setTheme(theme, targets)
-    this.selectionLighting?.setTheme(theme, this.key, targets)
-    this.spotBase = this.selectionLighting?.spot.intensity ?? 1
+    this.selectionLighting?.setTheme(theme, targets, false)
+    targets.number(this.spotBase, 'value', night ? 2200 : 2450)
     this.themeTransition = animate && !this.opts.reducedMotion ? targets : null
-    if (!this.themeTransition) targets.finish()
+    if (!this.themeTransition) {
+      targets.finish()
+      if (this.card) this.appearance.apply(this.card, 1)
+      if (this.selectionLighting) this.selectionLighting.spot.intensity = this.spotBase.value
+    }
   }
 
   /* ── 交互 ── */
 
   private bind(container: HTMLElement): void {
     const el = this.renderer.domElement
-    this.on(el, 'pointermove', (event) => {
-      const e = event as PointerEvent
+    const point = (e: PointerEvent) => {
       const rect = el.getBoundingClientRect()
       this.pointerNdc.set(
         ((e.clientX - rect.left) / rect.width) * 2 - 1,
         -((e.clientY - rect.top) / rect.height) * 2 + 1
       )
-    })
+    }
+    this.on(el, 'pointermove', (event) => point(event as PointerEvent))
     this.on(el, 'pointerleave', () => {
       this.pointerNdc.set(2, 2)
       // 离开画布即退出悬浮，推近平滑回落
@@ -998,15 +1131,23 @@ export class CinemaScene {
       this.pointerDownAt = null
       if (!down) return
       const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y)
-      if (moved < 6 && performance.now() - down.t < 600 && this.hovered >= 0) {
-        this.stripClick?.(this.hovered)
+      if (moved < 6 && performance.now() - down.t < 600) {
+        // Touch and stylus taps need no preceding pointermove or animation frame.
+        point(e)
+        this.updateHover()
+        if (this.hovered >= 0) this.stripClick?.(this.hovered)
       }
     })
     this.resizeObserver = new ResizeObserver(() => this.resize())
     this.resizeObserver.observe(container)
   }
 
-  private on(target: EventTarget, type: string, fn: EventListenerOrEventListenerObject, options?: AddEventListenerOptions): void {
+  private on(
+    target: EventTarget,
+    type: string,
+    fn: EventListenerOrEventListenerObject,
+    options?: AddEventListenerOptions
+  ): void {
     target.addEventListener(type, fn, options)
     this.listeners.push([target, type, fn])
   }
@@ -1033,6 +1174,7 @@ export class CinemaScene {
       this.hovered = next
       this.renderer.domElement.style.cursor = next >= 0 ? 'pointer' : cardHit ? 'zoom-in' : 'default'
     }
+    this.renderer.domElement.toggleAttribute('data-inspecting', cardHit)
     this.cardHovered = cardHit
     if (!cardHit) this.zoomTarget = 0
   }
@@ -1043,62 +1185,72 @@ export class CinemaScene {
     const reduced = this.opts.reducedMotion
 
     // 开机仪式状态机（居中 → 启动 → 归位；相机/转速/片门灯由其接管）
-    this.updateBoot(dt)
+    this.updateBoot(Math.max(dt, this.clock.getDelta()))
+    if (this.projector) {
+      const mix = smooth(this.bootCamMix)
+      const pitch = THREE.MathUtils.lerp(this.projectorPitch, -0.108, this.framing.portrait)
+      const yaw = THREE.MathUtils.lerp(this.projectorYaw, 1.828, this.framing.portrait)
+      this.projector.root.rotation.set(pitch * (1 - mix), THREE.MathUtils.lerp(yaw, 1.06, mix), 0, 'YXZ')
+    }
 
     // 入场 dolly + 指针视差（临界阻尼）。无永续轨道漂移——land 的相机在静止时
     // 纹丝不动，磨砂玻璃上的反射因此稳定不游走；场景的生命力来自放映本身。
     this.enterT = reduced ? 1 : Math.min(1, this.enterT + dt / ENTER_SECONDS)
-    const enter = smooth(this.enterT)
-    damp(this.parallaxYaw, reduced ? 0 : this.pointerNdc.x * 0.08, 6, dt)
-    damp(this.parallaxElev, reduced ? 0 : -this.pointerNdc.y * 0.045, 6, dt)
+    damp(
+      this.parallaxYaw,
+      reduced || Math.abs(this.pointerNdc.x) > 1 ? 0 : this.pointerNdc.x * 0.024,
+      6,
+      dt
+    )
+    damp(
+      this.parallaxElev,
+      reduced || Math.abs(this.pointerNdc.y) > 1 ? 0 : -this.pointerNdc.y * 0.18,
+      6,
+      dt
+    )
     // 悬浮主画面滚轮推近（临界阻尼跟随；幅度受限——推太近巨卡会遮住放映机）
-    this.zoom += (this.zoomTarget - this.zoom) * Math.min(1, dt * 5)
+    this.zoom += (this.zoomTarget - this.zoom) * (reduced ? 1 : Math.min(1, dt * 5))
     const zoomE = smooth(this.zoom)
-    const yaw = this.baseYaw + this.parallaxYaw.value
-    let radius = THREE.MathUtils.lerp(15, 9.8, enter)
-    let elev = THREE.MathUtils.lerp(2.9, 2.0, enter) + this.parallaxElev.value
-    let aim: THREE.Vector3 = this.camAim
-    if (zoomE > 0.001 && this.bootCamMix === 0) {
-      radius = THREE.MathUtils.lerp(radius, 6.6, zoomE)
-      elev = THREE.MathUtils.lerp(elev, 1.7, zoomE)
-      this.zoomAim.copy(this.camAim).lerp(CARD_POS, 0.55 * zoomE)
-      aim = this.zoomAim
+    this.appearance.view.set(this.parallaxYaw.value * 10, -this.parallaxElev.value * 10)
+    this.framing.fit(
+      this.camera,
+      this.projector?.root ?? null,
+      this.card,
+      this.enterT,
+      this.bootCamMix,
+      zoomE,
+      this.parallaxYaw.value,
+      this.parallaxElev.value
+    )
+    if (this.screenBounce) {
+      this.screenBounce.position.copy(this.framing.screen)
+      this.screenBounce.position.z += 1.4
     }
-    if (this.bootCamMix > 0) {
-      // 开机特写取景：对准居中的放映机并拉近，结束再丝滑交回常规取景
-      const m = smooth(this.bootCamMix)
-      this.bootAimEff.copy(this.camAim).lerp(this.bootAim, m)
-      aim = this.bootAimEff
-      radius = THREE.MathUtils.lerp(radius, 6.2, m)
-      elev = THREE.MathUtils.lerp(elev, 1.5, m)
-    }
-    this.camera.position.set(Math.sin(yaw) * radius, elev, Math.cos(yaw) * radius)
-    this.camera.lookAt(aim)
-    // 主卡静止（位姿 buildCard 一次定死）：受映幕不动，反射与光影才平静
 
-    // 雾锚定渲染距离（land 墙面同款，wall/scene.update 同构）：受映卡永远
-    // 清澈不被雾洗灰，队列（在卡后方 ~5.5）只留轻度景深雾 —— 静态雾会把
-    // 主卡洗掉 ~30% 亮度、队列洗掉 ~50%，整卡发灰就是"和 land 不一样"的来源
-    const focusDistance = this.camera.position.distanceTo(CARD_POS)
+    // Isolate the transport against the unlit backdrop during motor spin-up.
+    const depth = -this.tmpV.copy(this.framing.screen).applyMatrix4(this.camera.matrixWorldInverse).z
     const fog = this.scene.fog as THREE.Fog
-    fog.near = focusDistance + 3.2
-    fog.far = focusDistance + 19
-
-    if (this.projecting && this.screenTexture) this.screenTexture.needsUpdate = true
+    const fade = smooth(this.bootCamMix * 1.53)
+    fog.near = THREE.MathUtils.lerp(depth + 1.5, depth - 3.34, fade)
+    fog.far = THREE.MathUtils.lerp(depth + 18, depth - 1.31, fade)
 
     // 放映模拟：双盘续转（放映提速）+ 对焦环慢旋 + 机身微振
     // 开机期间转速由 updateBoot 接管（电机惯性起步）；微振随启动而来
-    const spin = this.bootSpin ?? (this.projecting ? 2.1 : 0.55)
+    const spin = reduced ? 0 : (this.bootSpin ?? (this.projecting ? 2.1 : 0.55))
     const booting = this.bootPhase === 'boot' || this.bootPhase === 'return'
     const vibe = (this.projecting || booting) && !reduced ? 0.004 * Math.sin(time * 46) : 0
     if (this.projector) {
-      // Eumig 盘轴沿 X：绕自身 X 自转（供/收反向，收片盘稍慢显机械差速）
-      if (this.projector.reelSupply) this.projector.reelSupply.rotation.x -= spin * dt
-      if (this.projector.reelTakeup) this.projector.reelTakeup.rotation.x += spin * dt * 0.78
+      // The supply and take-up reels feed the same film at different radii.
+      this.projector.reelSupply.rotation.z -= spin * dt * 0.8
+      this.projector.reelTakeup.rotation.z += spin * dt
       // 开机时对焦环做一次校准快旋
       const focusSpin = (this.projecting ? 0.5 : 0.14) + (this.bootPhase === 'boot' ? 1.6 : 0)
-      if (this.projector.focusRing) this.projector.focusRing.rotation.x += focusSpin * dt
+      if (!reduced) this.projector.focusRing.rotation.z += focusSpin * dt
+      this.projector.lens.emissive
+        .copy(this.tmpColor.set('#235164'))
+        .lerp(TUNGSTEN, 4.6 * (this.gateLight?.intensity ?? 0))
       this.projector.root.rotation.z = vibe
+      this.hero.target.position.copy(this.projector.root.position)
       // 待机浮动只在不开机时叠加（开机各阶段的位姿由 updateBoot 驱动）
       if (this.bootPhase === 'idle') {
         this.projector.root.position.y =
@@ -1107,40 +1259,75 @@ export class CinemaScene {
     }
 
     // 光锥 / 尘埃 / 聚光（待机克制——光锥经 Bokeh 模糊后极易糊成光斑）
-    const flicker = 1 + this.musicLevel * 0.22 + Math.sin(time * 19.3) * 0.018
+    if (this.projector) {
+      const { barrel, rest, relay } = this.projector
+      const amount = this.framing.portrait * (1 - smooth(this.bootCamMix))
+      relay.visible = amount > 0.008
+      relay.scale.z = amount
+      barrel.position.x = relay.position.x + amount * EXIT_RAIL
+      if (this.framing.portrait > 0 || zoomE > 0.0001) {
+        barrel.lookAt(this.framing.screen)
+        barrel.quaternion.slerp(rest, smooth(this.bootCamMix))
+      } else barrel.quaternion.copy(rest)
+      this.lensWorldOf(this.lensWorld)
+    }
+    this.beams.visible = this.bootPhase === 'idle'
+    if (this.beams.visible && this.projector) {
+      this.beams.position.copy(this.lensWorld)
+      this.beamDir.copy(this.framing.screen).sub(this.lensWorld)
+      this.beams.scale.y = this.beamDir.length() / this.beamLength
+      this.beams.quaternion.setFromUnitVectors(this.beamUp, this.beamDir.normalize())
+    }
+    const flicker = reduced ? 1 : 1 + this.musicLevel * 0.22 + Math.sin(time * 19.3) * 0.018
     if (this.beamMaterial) {
-      const target = (this.projecting ? 0.25 : 0.05) * flicker
-      this.beamMaterial.uniforms.uIntensity!.value += (target - this.beamMaterial.uniforms.uIntensity!.value) * Math.min(1, dt * 4)
+      const target = (this.projecting ? 0.97 : 0.32) * flicker
+      this.beamMaterial.uniforms.uIntensity!.value +=
+        (target - this.beamMaterial.uniforms.uIntensity!.value) * Math.min(1, dt * 4)
     }
     if (this.dustMaterial) {
       this.dustMaterial.uniforms.uTime!.value = reduced ? 0 : time
-      const target = (this.projecting ? 0.28 : 0.1) * flicker
-      this.dustMaterial.uniforms.uIntensity!.value += (target - this.dustMaterial.uniforms.uIntensity!.value) * Math.min(1, dt * 4)
+      const target = (this.projecting ? 0.395 : 0.128) * flicker
+      this.dustMaterial.uniforms.uIntensity!.value +=
+        (target - this.dustMaterial.uniforms.uIntensity!.value) * Math.min(1, dt * 4)
     }
     // 主卡聚光每帧跟随相机（与 land 墙面同构）：高光在视空间稳定，环绕/视差
     // 时整体平移而不游走。放映让位至 0.78：beamLight 承担事件照明后总玻璃
     // 亮度守恒（大幅让位会让播放态玻璃整卡发灰"黑板化"）
     if (this.card) this.selectionLighting?.update(this.card, this.camera, dt, true, reduced)
     if (this.selectionLighting) {
-      const target = this.spotBase * (this.projecting ? 0.78 : 1)
+      const target = this.spotBase.value * (this.projecting ? 0.78 : 1)
       this.selectionLighting.spot.intensity +=
         (target - this.selectionLighting.spot.intensity) * Math.min(1, dt * 3)
     }
     if (this.screenBounce) {
-      const target = this.projecting ? 58 : 0
+      const screenMaterial = this.cardPrint?.material as THREE.ShaderMaterial | undefined
+      if (screenMaterial?.uniforms.uAspect) {
+        screenMaterial.uniforms.uAspect.value = this.opts.screenCanvas.width / this.opts.screenCanvas.height
+      }
+      if (screenMaterial?.uniforms.uTime) screenMaterial.uniforms.uTime.value = time
+      if (screenMaterial?.uniforms.uMotion) {
+        const target = reduced ? 0 : this.projecting ? 1 : 0.52
+        screenMaterial.uniforms.uMotion.value += (target - screenMaterial.uniforms.uMotion.value) * Math.min(1, dt * 2.4)
+      }
+      this.screenBackdropUniforms.uTime.value = time
+      const backdropMotion = reduced ? 0 : this.projecting ? 1 : 0.58
+      this.screenBackdropUniforms.uMotion.value +=
+        (backdropMotion - this.screenBackdropUniforms.uMotion.value) * Math.min(1, dt * 2.4)
+      const target = this.projecting ? 15 : 6
       this.screenBounce.intensity += (target - this.screenBounce.intensity) * Math.min(1, dt * 3)
       // 银幕回波随影片染色：低频采样引擎画布均色（与白混 55% 防过饱和）——
       // 真实放映厅里房间会被银幕"染"成当前画面的颜色，队列相框随之泛微光
-      if (this.projecting && time - this.frameSampleAt > 0.6) {
+      if (time - this.frameSampleAt > 0.6) {
         this.frameSampleAt = time
         this.sampleFrameColor()
       }
+      this.spill.value.lerp(this.frameSampleColor, Math.min(1, dt * 2))
       this.screenBounce.color.lerp(this.frameSampleColor, Math.min(1, dt * 2))
     }
     // 片门灯：开机 boot 段由 updateBoot 直接驱动（白炽颤亮），其余走常规淡入；
     // 灯珠（加色光晕）始终跟随镜头，放映时常亮
     if (this.gateLight && this.bootPhase !== 'boot') {
-      const target = this.projecting ? 2.4 : 0
+      const target = this.projecting ? 0.19 : 0
       this.gateLight.position.copy(this.lensWorld)
       this.gateLight.intensity += (target - this.gateLight.intensity) * Math.min(1, dt * 5)
     }
@@ -1155,23 +1342,19 @@ export class CinemaScene {
     // 跟随镜头（开机归位途中即已点亮），强度随放映淡入。色温偏钨丝暖
     if (this.beamLight) {
       this.beamLight.position.copy(this.lensWorld)
-      this.beamLight.target.position.copy(CARD_POS)
-      const target = this.projecting ? 90 : 0
+      this.beamLight.target.position.copy(this.framing.screen)
+      const target = this.projecting ? 18 : 0
       this.beamLight.intensity += (target - this.beamLight.intensity) * Math.min(1, dt * 4)
     }
 
     this.updateHover()
     this.updateQueue(dt, time)
+    if (this.card) this.card.visible = fade < 0.999
+    for (const frame of this.strips) if (frame.phase !== 'gone') frame.group.visible = fade < 0.999
 
-    if (this.themeTransition && this.themeTransition.update(performance.now() / 1000)) {
-      this.themeTransition = null
-    }
-
-    // Bokeh 对焦幕面
-    if (this.bokeh) {
-      const uniforms = (this.bokeh as unknown as { uniforms?: Record<string, { value?: number }> }).uniforms ?? {}
-      this.tmpV.copy(CARD_POS).applyMatrix4(this.camera.matrixWorldInverse)
-      if (uniforms.focus) uniforms.focus.value = Math.max(1, -this.tmpV.z)
+    if (this.themeTransition) {
+      if (this.themeTransition.update(performance.now() / 1000)) this.themeTransition = null
+      if (this.card) this.appearance.apply(this.card, 1)
     }
   }
 
@@ -1191,9 +1374,13 @@ export class CinemaScene {
       const frame = this.frameById(id)
       if (!frame) return
       this.queueSlot(k, total, this.tmpV)
-      frame.group.position.lerp(this.tmpV, reduced ? 1 : lerp)
-      damp(frame.spawn, 1, 5, dt)
-      this.styleFrame(frame, time, reduced, dt)
+      frame.group.position.lerp(this.tmpV, reduced || this.bootPhase !== 'idle' ? 1 : lerp)
+      if (!reduced) damp(frame.spawn, 1, 5, dt)
+      const t = 1 - k / Math.max(1, total - 1)
+      frame.group.lookAt(this.camera.position)
+      frame.group.rotateY((0.52 - t) * 0.94)
+      frame.group.rotateZ((0.66 - t) * 0.21)
+      this.styleFrame(frame, this.stripScale(t), reduced, dt)
     })
 
     // 出队飞行 / 片门驻留（同一时刻至多一帧）
@@ -1219,7 +1406,7 @@ export class CinemaScene {
         // 片门驻留：胶片正被放映——微缩卡紧贴镜头片门（偏移必须极小：
         // 透视下沿光轴走 0.5+ 就会"悬浮"到画面中央喧宾夺主），随机身微振
         this.lensWorldOf(this.tmpV)
-        this.tmpV.addScaledVector(this.beamDir, 0.14)
+        this.tmpV.addScaledVector(this.beamDir, 0.046)
         const jitter = reduced ? 0 : 0.004 * Math.sin(time * 46)
         active.group.position.set(this.tmpV.x, this.tmpV.y + jitter, this.tmpV.z)
         active.group.scale.setScalar(FRAME_SCALE * GATE_SCALE)
@@ -1233,9 +1420,7 @@ export class CinemaScene {
       if (frame.phase !== 'dissolving' || !frame.dissolve) continue
       if (time < frame.dissolve.start) continue
       const e = smooth(Math.min(1, (time - frame.dissolve.start) / DISSOLVE_SECONDS))
-      frame.group.position
-        .copy(frame.dissolve.from)
-        .addScaledVector(this.beamDir, 0.9 * e)
+      frame.group.position.copy(frame.dissolve.from).addScaledVector(this.beamDir, 0.9 * e)
       frame.group.position.y += 0.25 * e
       frame.group.scale.setScalar(frame.dissolve.fromScale * (1 + 0.18 * e))
       const mat = frame.photo.material as THREE.MeshLambertMaterial
@@ -1257,8 +1442,7 @@ export class CinemaScene {
   }
 
   /** 队列帧样式：hover 抬升 / 剔除暗淡 / 显影缩放（无呼吸 bob） */
-  private styleFrame(frame: StripFrame, time: number, reduced: boolean, dt: number): void {
-    void time
+  private styleFrame(frame: StripFrame, scale: number, reduced: boolean, dt: number): void {
     let liftTarget = 0
     let colorTarget = '#ffffff'
     if (frame.targetLift < 0) {
@@ -1266,24 +1450,33 @@ export class CinemaScene {
       colorTarget = '#3d4350'
     }
     const stripIndex = this.strips.indexOf(frame)
-    if (stripIndex === this.hovered) liftTarget = 0.15
-    damp(frame.lift, liftTarget, 9, dt)
-    frame.group.position.y += frame.lift.value
+    if (stripIndex === this.hovered) liftTarget = 0.18
+    if (reduced) frame.lift = spring(liftTarget)
+    else damp(frame.lift, liftTarget, 9, dt)
+    frame.group.position.y += frame.lift.value * Math.min(1, dt * 6)
     const mat = frame.photo.material as THREE.MeshLambertMaterial
     mat.color.lerp(this.tmpColor.set(colorTarget), Math.min(1, dt * 6))
     const spawnScale = 0.4 + 0.6 * frame.spawn.value
-    frame.group.scale.setScalar(FRAME_SCALE * (1 + Math.max(0, frame.lift.value) * 0.3) * spawnScale)
+    frame.group.scale.setScalar(scale * (1 + Math.max(0, frame.lift.value) * 2.9) * spawnScale)
   }
 
   private animate = (): void => {
     if (this.disposed) return
     cancelAnimationFrame(this.frame)
     this.frame = requestAnimationFrame(this.animate)
+    this.clock.update()
     const dt = Math.min(this.clock.getDelta(), 0.05)
-    this.lastFrameAt = performance.now()
-    this.update(dt, this.clock.elapsedTime)
-    if (this.composer) this.composer.render()
-    else this.renderer.render(this.scene, this.camera)
+    this.update(dt, this.clock.getElapsed())
+    this.renderer.shadowMap.needsUpdate = this.renderer.shadowMap.enabled
+    this.darkroom.reflect(
+      this.renderer,
+      this.scene,
+      this.camera,
+      this.framing.target,
+      this.projector?.root ?? null,
+      this.bootCamMix
+    )
+    this.renderer.render(this.scene, this.camera)
   }
 
   /* ── 尺寸与生命周期 ── */
@@ -1295,39 +1488,47 @@ export class CinemaScene {
     const w = parent.clientWidth
     const h = parent.clientHeight
     if (w < 1 || h < 1) return
-    let ratio =
-      Math.min(window.devicePixelRatio, 1.5) * Math.min(window.innerWidth / 1920, window.innerHeight / 1080)
+    let ratio = Math.min(Math.max(window.devicePixelRatio, this.opts.quality === 'high' ? 1.25 : 1), 1.6)
     const megapixels = w * ratio * h * ratio
     const MP_BOUND = 8.3e6
     if (megapixels > MP_BOUND) ratio *= Math.sqrt(MP_BOUND / megapixels)
     this.renderer.setPixelRatio(ratio)
-    this.renderer.setSize(w, h)
-    this.composer?.setSize(w, h)
+    this.renderer.setSize(w, h, false)
+    this.darkroom.resize(w, h)
     this.camera.aspect = w / h
+    this.framing.resize(this.camera.aspect)
     this.camera.updateProjectionMatrix()
   }
 
   start(): void {
     if (this.frame !== 0) return
     this.frame = requestAnimationFrame(this.animate)
-    this.watchdog = window.setInterval(() => {
-      if (this.disposed) return
-      if (performance.now() - this.lastFrameAt < 250) return
-      this.animate()
-    }, 1000 / 30)
   }
 
   dispose(): void {
+    if (this.disposed) return
     if (!this.usable) {
       this.disposed = true
       return
     }
     this.disposed = true
     cancelAnimationFrame(this.frame)
-    if (this.watchdog !== null) window.clearInterval(this.watchdog)
+    this.finishBoot(false)
+    this.clock.dispose()
+    this.hero.shadow.dispose()
+    if (this.projector) {
+      this.scene.remove(this.projector.root)
+      this.disposeProjector(this.projector.root)
+      this.projector = null
+    }
     this.resizeObserver?.disconnect()
     for (const [target, type, fn] of this.listeners) target.removeEventListener(type, fn)
     this.listeners = []
+    void this.caseTemplate?.then(
+      (template) => template.dispose(),
+      () => {}
+    )
+    this.caseTemplate = null
     this.screenTexture?.dispose()
     this.frameSampleCanvas = null
     if (this.lampGlow) {
@@ -1336,9 +1537,14 @@ export class CinemaScene {
       this.scene.remove(this.lampGlow)
       this.lampGlow = null
     }
-    if (this.card) this.appearance.dispose(this.card)
+    if (this.card) {
+      this.scene.remove(this.card)
+      this.cardPrint?.geometry.dispose()
+      this.appearance.dispose(this.card)
+    }
     this.clearStrip()
-    for (const material of this.stripShellMaterials.values()) material.dispose()
+    // Once the screen is assembled, CardAppearance owns the shared strip materials.
+    if (!this.card) for (const material of this.stripShellMaterials.values()) material.dispose()
     this.stripShellMaterials.clear()
     this.scene.traverse((obj) => {
       if (obj instanceof THREE.Mesh || obj instanceof THREE.Points) {
@@ -1347,10 +1553,12 @@ export class CinemaScene {
         if (material instanceof THREE.Material) material.dispose()
       }
     })
-    this.composer?.dispose()
+    this.appearance.release()
+    this.darkroom.dispose()
+    this.environment.dispose()
     this.renderer.dispose()
+    this.renderer.forceContextLoss()
     const parent = this.renderer.domElement.parentElement
     if (parent) parent.removeChild(this.renderer.domElement)
   }
 }
-

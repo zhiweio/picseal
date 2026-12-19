@@ -6,6 +6,7 @@
  * 实例侧通过 vec4 coverTile 属性（含页索引分流到对应实例网格）取样。
  */
 import * as THREE from 'three'
+import { PRINT } from './card'
 
 const INSET = 1 / 128
 const PAGE_COLS = 16
@@ -13,7 +14,7 @@ const PAGE_ROWS = 16
 /** 每页瓦片容量：16×16 = 256（页面纹理 4096×4096） */
 export const ATLAS_PAGE_CAPACITY = PAGE_COLS * PAGE_ROWS
 /** 瓦片内照片边距（比例），四周透出玻璃边框 */
-const PHOTO_MARGIN = 0.04
+const PHOTO_MARGIN = 0.012
 
 export interface AtlasTile {
   /** 瓦片所在页 */
@@ -39,15 +40,17 @@ export class CoverAtlas {
     // 16 列 × tileSize 必须落在 maxTextureSize 内
     this.tileSize = Math.min(256, Math.floor(maxTextureSize / PAGE_COLS))
     const pageCount = Math.max(1, Math.ceil(capacity / ATLAS_PAGE_CAPACITY))
-    for (let p = 0; p < pageCount; p += 1) this.pages.push(this.createPage())
+    for (let p = 0; p < pageCount; p += 1)
+      this.pages.push(this.createPage(capacity - p * ATLAS_PAGE_CAPACITY))
   }
 
   get pageCount(): number {
     return this.pages.length
   }
 
-  private createPage(): AtlasPage {
-    const canvas = new OffscreenCanvas(this.tileSize * PAGE_COLS, this.tileSize * PAGE_ROWS)
+  private createPage(count: number): AtlasPage {
+    const rows = Math.max(1, Math.min(PAGE_ROWS, Math.ceil(count / PAGE_COLS)))
+    const canvas = new OffscreenCanvas(this.tileSize * PAGE_COLS, this.tileSize * rows)
     const ctx = canvas.getContext('2d')!
     const texture = new THREE.Texture(canvas as unknown as HTMLCanvasElement)
     texture.colorSpace = THREE.SRGBColorSpace
@@ -81,7 +84,7 @@ export class CoverAtlas {
     atlasPage.ctx.clearRect(x, y, this.tileSize, this.tileSize)
 
     // contain-fit：完整显示照片，不裁切
-    const aspect = image.width / image.height
+    const aspect = image.width / image.height / (PRINT.width / PRINT.height)
     let dw = inner
     let dh = inner
     if (aspect > 1) dh = inner / aspect
@@ -102,6 +105,33 @@ export class CoverAtlas {
 
   tileOf(slot: number): AtlasTile | null {
     return this.tiles[slot] ?? null
+  }
+
+  /** Freeze only the selected tile while the full resolution print decodes. */
+  previewOf(slot: number): THREE.Texture | undefined {
+    const tile = this.tileOf(slot)
+    if (!tile) return
+    const source = this.pages[tile.page]?.canvas
+    if (!source) return
+    const w = Math.round(tile.scaleX * source.width)
+    const h = Math.round(tile.scaleY * source.height)
+    const canvas = new OffscreenCanvas(w, h)
+    canvas
+      .getContext('2d')!
+      .drawImage(
+        source,
+        tile.offsetX * source.width,
+        (1 - tile.offsetY - tile.scaleY) * source.height,
+        w,
+        h,
+        0,
+        0,
+        w,
+        h
+      )
+    const texture = new THREE.CanvasTexture(canvas)
+    texture.colorSpace = THREE.SRGBColorSpace
+    return texture
   }
 
   dispose(): void {

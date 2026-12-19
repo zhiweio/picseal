@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import clsx from 'clsx'
-import { FileArchive, FolderOpen, ImagePlus, Pin, Plus, X } from 'lucide-react'
+import { motion, useReducedMotion } from 'motion/react'
+import { Grid2X2, FileArchive, FolderOpen, ImagePlus, Pin, Plus, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { moveRelative } from '@/core/order'
 import { usePhotos, photoDisplayOrder, type PhotoItem } from '@/stores/photos'
@@ -12,11 +13,13 @@ import { StatusDot, TermSwitch } from '@/components/ui/primitives'
 
 /** 左侧刻度尺胶片条：添加入口 + 排序开关 + 缩略图轨（可拖拽自由排序 + hover 移除）+ tick 导航 + EXIF 状态灯 + 样片别针 */
 export function FilmStrip({
+  onSheet,
   onPickFiles,
   onPickFolder,
   onPickZip,
   onRemove
 }: {
+  onSheet: () => void
   onPickFiles: () => void
   onPickFolder: () => void
   onPickZip: () => void
@@ -34,15 +37,12 @@ export function FilmStrip({
   const scrollRef = useRef<HTMLDivElement>(null)
 
   // 显示序：时间正序排序是纯视图（开关关闭即回到物理序 = 上传/拖拽自定义顺序）
-  const displayItems = useMemo(
-    () => photoDisplayOrder({ items, sortMode }),
-    [items, sortMode]
-  )
+  const displayItems = useMemo(() => photoDisplayOrder({ items, sortMode }), [items, sortMode])
 
   const virtualizer = useVirtualizer({
     count: displayItems.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => 64,
+    estimateSize: () => 92,
     overscan: 8
   })
 
@@ -99,18 +99,30 @@ export function FilmStrip({
 
   const currentIndex = displayItems.findIndex((p) => p.id === currentId)
 
+  useEffect(() => {
+    if (currentIndex >= 0) virtualizer.scrollToIndex(currentIndex, { align: 'auto' })
+  }, [currentIndex, virtualizer])
   return (
-    <aside className="flex w-[76px] shrink-0 flex-col border-r border-line">
-      <div className="flex h-9 items-center justify-between border-b border-line px-2">
-        <span className="hud-label text-[9px]">FRAME</span>
-        <span className="text-[10px] tabular-nums text-muted">
-          {String(items.length).padStart(3, '0')}
-        </span>
-      </div>
-
+    <aside className="film-strip flex w-[96px] shrink-0 flex-col border-r border-line">
+      <button
+        onClick={onSheet}
+        title={t('sheet')}
+        className="flex h-10 items-center justify-between border-b border-line px-3 hover:text-accent"
+      >
+        <Grid2X2 size={14} />
+        <span className="kbd">G</span>
+      </button>
       {/* 排序开关：按拍摄时间正序（默认关 = 上传顺序）；拖拽会自动切回自定义顺序 */}
-      <div className="flex h-8 items-center justify-between border-b border-line px-2" title={t('frame.sortByTime')}>
-        <span className={clsx('hud-label text-[9px]', sortMode === 'captureTime' ? 'text-accent' : 'text-muted')}>
+      <div
+        className="flex h-8 items-center justify-between border-b border-line px-2"
+        title={t('frame.sortByTime')}
+      >
+        <span
+          className={clsx(
+            'hud-label text-[9px]',
+            sortMode === 'captureTime' ? 'text-accent' : 'text-muted'
+          )}
+        >
           SORT
         </span>
         <TermSwitch
@@ -178,17 +190,7 @@ export function FilmStrip({
         ) : null}
       </div>
 
-      {currentIndex >= 5 ? (
-        <button
-          type="button"
-          className="border-b border-line py-1 text-center text-[9px] tracking-[2px] text-muted hover:text-ink"
-          onClick={() => setCurrent(displayItems[currentIndex - 1]?.id ?? null)}
-        >
-          ↑ {String(currentIndex).padStart(3, '0')}
-        </button>
-      ) : null}
-
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
+      <motion.div layoutScroll ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
         <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
           {virtualizer.getVirtualItems().map((vRow) => {
             const photo = displayItems[vRow.index]
@@ -206,6 +208,7 @@ export function FilmStrip({
                 }}
               >
                 <FrameCell
+                  index={vRow.index}
                   photo={photo}
                   active={photo.id === currentId}
                   sample={photo.id === sampleId}
@@ -225,7 +228,9 @@ export function FilmStrip({
                     e.dataTransfer.dropEffect = 'move'
                     const position = dropPositionOf(e)
                     setDropHint((prev) =>
-                      prev?.id === photo.id && prev.position === position ? prev : { id: photo.id, position }
+                      prev?.id === photo.id && prev.position === position
+                        ? prev
+                        : { id: photo.id, position }
                     )
                   }}
                   onDrop={(e) => {
@@ -237,7 +242,7 @@ export function FilmStrip({
             )
           })}
         </div>
-      </div>
+      </motion.div>
     </aside>
   )
 }
@@ -265,6 +270,7 @@ function AddMenuItem({
 }
 
 function FrameCell({
+  index,
   photo,
   active,
   sample,
@@ -276,6 +282,7 @@ function FrameCell({
   onDragOver,
   onDrop
 }: {
+  index: number
   photo: PhotoItem
   active: boolean
   sample: boolean
@@ -288,6 +295,7 @@ function FrameCell({
   onDrop: (e: React.DragEvent) => void
 }) {
   const t = useTranslations('studio')
+  const reduced = useReducedMotion()
   const metaTitle =
     photo.metaStatus === 'pending'
       ? t('frame.exifReading')
@@ -298,8 +306,8 @@ function FrameCell({
   return (
     <div
       className={clsx(
-        'group relative flex h-full cursor-grab items-center gap-1.5 pl-2 pr-1.5',
-        active ? 'bg-ink/5' : 'hover:bg-ink/5',
+        'group relative flex h-full cursor-grab flex-col justify-center gap-1 border-b border-line px-2 transition-colors',
+        active ? 'bg-surface-hi' : 'hover:bg-ink/5',
         dragging && 'opacity-30'
       )}
       title={photo.name}
@@ -307,15 +315,25 @@ function FrameCell({
       onDragStart={onDragStart}
       onDragOver={onDragOver}
       onDrop={onDrop}
+      data-current={active}
       onClick={onNavigate}
     >
-      {/* 活动刻度记号：accent 竖线 */}
-      <span
-        className={clsx(
-          'absolute left-0 top-1/2 w-[2px] -translate-y-1/2 transition-all',
-          active ? 'h-6 bg-accent' : 'h-0 bg-transparent group-hover:h-3 group-hover:bg-line'
-        )}
-      />
+      {active && (
+        <motion.span
+          layoutId={reduced ? undefined : 'film-cursor'}
+          className="absolute inset-y-2 left-0 w-[2px] bg-accent"
+          transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 650, damping: 48 }}
+        />
+      )}
+      <div className="flex items-center gap-2 text-[10px] tabular-nums tracking-[1.5px]">
+        <span title={metaTitle} className="flex">
+          <StatusDot
+            state={photo.metaStatus === 'pending' ? 'work' : photo.metaStatus === 'ok' ? 'ok' : 'idle'}
+          />
+        </span>
+        {String(index + 1).padStart(3, '0')}
+        {sample && <Pin size={10} className="text-accent" />}
+      </div>
       {/* 拖拽落点指示：目标格上/下缘的 accent 横线 */}
       {dropHint ? (
         <span
@@ -325,32 +343,27 @@ function FrameCell({
           )}
         />
       ) : null}
-      <div className="relative h-12 w-12 shrink-0 overflow-hidden bg-stage">
+      <button
+        aria-current={active}
+        aria-label={photo.name}
+        className="relative h-[58px] w-full shrink-0 cursor-grab overflow-hidden border border-line bg-stage"
+      >
         {photo.thumbUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={photo.thumbUrl} alt={photo.name} className="h-full w-full object-cover" draggable={false} />
+          <img
+            src={photo.thumbUrl}
+            alt={photo.name}
+            className="h-full w-full object-contain"
+            draggable={false}
+          />
         ) : (
           <div className="h-full w-full animate-pulse bg-line" />
         )}
-        {sample ? (
-          <span className="absolute right-0 top-0 bg-page/80 p-[1px] text-accent">
-            <Pin size={9} />
-          </span>
-        ) : null}
-        {/* EXIF 状态灯：解析中（呼吸）/ 已读取（绿）/ 无拍摄信息（灰） */}
-        <span
-          title={metaTitle}
-          className="absolute bottom-0 right-0 flex h-3 w-3 items-center justify-center bg-page/80"
-        >
-          <StatusDot
-            state={photo.metaStatus === 'pending' ? 'work' : photo.metaStatus === 'ok' ? 'ok' : 'idle'}
-          />
-        </span>
-      </div>
+      </button>
       {/* hover 移除：直接把照片移出工作台（底部 toast 可撤销） */}
       <button
         type="button"
-        aria-label={t('frame.remove')}
+        aria-label={t('frame.remove') + ' / ' + photo.name}
         title={t('frame.remove')}
         draggable={false}
         onClick={(e) => {

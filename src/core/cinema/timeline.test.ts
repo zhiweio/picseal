@@ -7,6 +7,7 @@ import {
   buildTimeline,
   coverCropRect,
   frameAt,
+  formatTimecode,
   kenburnsPlan,
   sampleEvenly,
   selectPhotos
@@ -30,7 +31,9 @@ describe('selectPhotos', () => {
   })
 
   it('恰好区间：ok，selected = 全部且按拍摄时间升序', () => {
-    const items = Array.from({ length: CINEMA_MIN_PHOTOS }, (_, i) => photo(`p${i}`, `2024-01-${String((i % 28) + 1).padStart(2, '0')}T10:00:00`))
+    const items = Array.from({ length: CINEMA_MIN_PHOTOS }, (_, i) =>
+      photo(`p${i}`, `2024-01-${String((i % 28) + 1).padStart(2, '0')}T10:00:00`)
+    )
     items.reverse() // 乱序输入
     const r = selectPhotos(items)
     expect(r.status).toBe('ok')
@@ -86,7 +89,10 @@ describe('sampleEvenly', () => {
   })
 
   it('等距且严格递增不重复', () => {
-    const out = sampleEvenly(Array.from({ length: 100 }, (_, i) => i), 10)
+    const out = sampleEvenly(
+      Array.from({ length: 100 }, (_, i) => i),
+      10
+    )
     expect(out).toHaveLength(10)
     expect(out[0]).toBe(0)
     expect(out[9]).toBe(99)
@@ -177,7 +183,12 @@ describe('buildTimeline crossfade:0（放映室幻灯片硬切）', () => {
 
   it('frameAt 恒单层满透明：段中部与换片瞬间都不出现溶解双层', () => {
     const segs = tl.segments.filter((s) => s.kind === 'photo')
-    for (const probe of [segs[0]!.start + 2, segs[1]!.start, segs[1]!.start + 0.01, segs[1]!.start + 2]) {
+    for (const probe of [
+      segs[0]!.start + 2,
+      segs[1]!.start,
+      segs[1]!.start + 0.01,
+      segs[1]!.start + 2
+    ]) {
       const plan = frameAt(tl, probe)
       expect(plan.layers).toHaveLength(1)
       expect(plan.layers[0]!.alpha).toBe(1)
@@ -267,4 +278,14 @@ describe('kenburnsPlan', () => {
     expect(kenburnsPlan(1).zoomTo).toBeLessThan(kenburnsPlan(1).zoomFrom)
     expect(kenburnsPlan(2).zoomTo).toBeGreaterThan(kenburnsPlan(2).zoomFrom)
   })
+})
+it('formats frame-accurate 30 fps timecodes across preroll and minute boundaries', () => {
+  expect([-0.15, 1 / 30, 59.999, 60, 123 / 30, 123.5].map(formatTimecode)).toEqual([
+    '00:00:00',
+    '00:00:01',
+    '00:59:29',
+    '01:00:00',
+    '00:04:03',
+    '02:03:15'
+  ])
 })

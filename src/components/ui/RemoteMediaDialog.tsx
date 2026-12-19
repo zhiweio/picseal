@@ -134,7 +134,7 @@ export function RemoteMediaDialog({
             {localFile ? (
               <section className="border-b border-line px-5 py-4">
                 <p className="hud-label">
-                  01 · {t('localLabel')} <span className="text-ink/60">/ {t('localLabelEn')}</span>
+                  01 / {t('localLabel')} <span className="text-ink/60">/ {t('localLabelEn')}</span>
                 </p>
                 <label className="mt-2.5 flex h-9 cursor-pointer items-center justify-center gap-1.5 border border-line text-[12px] text-muted transition-colors hover:border-ink hover:text-ink">
                   <HardDrive size={12} />
@@ -156,7 +156,7 @@ export function RemoteMediaDialog({
 
             <section className="px-5 py-4">
               <p className="hud-label">
-                {localFile ? '02' : '01'} · {t('urlLabel')}{' '}
+                {localFile ? '02' : '01'} / {t('urlLabel')}{' '}
                 <span className="text-ink/60">/ {t('urlLabelEn')}</span>
               </p>
               <div className="mt-2.5 flex items-center gap-2">

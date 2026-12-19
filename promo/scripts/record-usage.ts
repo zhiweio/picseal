@@ -81,7 +81,7 @@ async function main(): Promise<void> {
   await sleep(3500)
 
   // 2. 选「Z 字红标」模板
-  mark('template', '选「Z 字红标」模板 · 官方 Z 字形', 'Pick the "Z Mark" preset — official Z glyph')
+  mark('template', '选「Z 字红标」模板 / 官方 Z 字形', 'Pick the "Z Mark" preset — official Z glyph')
   const zTemplate = page.getByText('Z 字红标', { exact: false }).first()
   await glideTo(page, zTemplate)
   const zBox = await zTemplate.boundingBox()
@@ -89,7 +89,7 @@ async function main(): Promise<void> {
   await sleep(2500)
 
   // 3. 翻两张样片看效果
-  mark('flip', '←/→ 翻帧 · 实时预览', 'Flip frames with arrow keys — live preview')
+  mark('flip', '←/→ 翻帧 / 实时预览', 'Flip frames with arrow keys — live preview')
   for (let i = 0; i < 2; i++) {
     await page.keyboard.press('ArrowRight')
     await sleep(1600)
@@ -119,7 +119,7 @@ async function main(): Promise<void> {
   await sleep(1800)
 
   // 5. 批量渲染整卷（TopBar「输出 ↵」打开 RunPanel → 点「开始处理」）
-  mark('batch', '以此配置处理全部照片 · 流式打包', 'Process all frames · streaming ZIP')
+  mark('batch', '以此配置处理全部照片 / 流式打包', 'Process all frames / streaming ZIP')
   const batchBtn = page.getByRole('button', { name: /输出|DELIVERY|Process all/ }).first()
   await glideTo(page, batchBtn)
   const bBox = await batchBtn.boundingBox()
@@ -136,7 +136,7 @@ async function main(): Promise<void> {
   await dl.waitFor({ state: 'visible', timeout: 30_000 }).catch(() => undefined)
   await sleep(1200)
   // 6. 打包下载 ZIP
-  mark('download', '打包下载 ZIP · EXIF 完整保留', 'Download ZIP — EXIF fully preserved')
+  mark('download', '打包下载 ZIP / EXIF 完整保留', 'Download ZIP — EXIF fully preserved')
   if (await dl.count()) {
     await glideTo(page, dl)
     const dlBox = await dl.boundingBox()

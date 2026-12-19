@@ -60,6 +60,7 @@ export type WorkerResponse =
       blob: Blob
       /** 输出文件名建议（含扩展名） */
       filename: string
+      exifFailed?: boolean
     }
   | {
       id: string

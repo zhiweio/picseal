@@ -2,7 +2,7 @@
  * 相机运动与呈现状态机 —— 移植自 Rhine-Music-Demo music-camera.ts（MIT，© LBEILC / RonaldDeng）。
  * position / aim / span 全部带速度临界阻尼（rate 9），FOV 每帧由 span 与实际渲染
  * 距离反解 —— 消除分别阻尼产生的 scale pulse。取景常量：档案墙静止于 59° 偏航 /
- * 25° 仰角 / 距离 140 / span 7.33（fov≈3° 长焦），检视态 8° / 20° / 72 / 5.9。
+ * 25° 仰角 / 距离 140 / span 7.55（fov≈3° 长焦），检视态 8° / 10° / 72 / 5.9。
  */
 import * as THREE from 'three'
 import { damp, spring, type Spring } from './motion'
@@ -10,12 +10,12 @@ import { damp, spring, type Spring } from './motion'
 export const ARCHIVE_YAW = THREE.MathUtils.degToRad(59)
 export const ARCHIVE_ELEVATION = THREE.MathUtils.degToRad(25)
 export const ARCHIVE_DISTANCE = 140
-export const ARCHIVE_SPAN = 7.33
+export const ARCHIVE_SPAN = 6.99
 export const DETAIL_YAW = THREE.MathUtils.degToRad(8)
-export const DETAIL_ELEVATION = THREE.MathUtils.degToRad(20)
+export const DETAIL_ELEVATION = THREE.MathUtils.degToRad(10)
 export const DETAIL_DISTANCE = 72
-export const DETAIL_SPAN = 5.9
-export const ARRAY_AIM = new THREE.Vector3(-1.091, -0.045, 0.481)
+export const DETAIL_SPAN = 5.54
+export const ARRAY_AIM = new THREE.Vector3(0, 3.1, -2.17)
 /** 检视槽的固定 z（阵列轨道围绕它滑动） */
 export const RAIL_REST = -2.17
 /** detail→detail 专辑快切速率 */

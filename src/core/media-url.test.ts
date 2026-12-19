@@ -30,6 +30,19 @@ describe('mediaUrl', () => {
     expect(mediaUrl('samples/a.jpg')).toBe('samples/a.jpg')
   })
 
+  it('preserves the local GLB query but uses a distinct object for each remote revision', async () => {
+    const original = '/assets/photo-case.glb?v=abcd00001234'
+    vi.stubEnv('NEXT_PUBLIC_MEDIA_BASE', '')
+    expect((await import('./media-url')).mediaUrl(original)).toBe(original)
+    vi.resetModules()
+    vi.stubEnv('NEXT_PUBLIC_MEDIA_BASE', 'https://media.example/')
+    const { mediaUrl } = await import('./media-url')
+    expect(mediaUrl(original)).toBe('https://media.example/assets/photo-case.abcd00001234.glb')
+    expect(mediaUrl('/assets/demo.glb?v=abcd00001234')).toBe(
+      'https://media.example/assets/demo.glb?v=abcd00001234'
+    )
+  })
+
   it('_next 构建产物不改写（由 Next 自身分发）', async () => {
     vi.stubEnv('NEXT_PUBLIC_MEDIA_BASE', 'https://media.zhiweio.me')
     const { mediaUrl } = await import('./media-url')

@@ -38,6 +38,18 @@ describe('brand matching', () => {
     expect(matchBrand('RICOH', 'GR III')?.id).toBe('ricoh')
   })
 
+  it.each([
+    ['RICOH GR IIIx', 'ricoh'],
+    ['GR III', 'ricoh'],
+    ['PENTAX K-3 Mark III', 'pentax'],
+    ['K-1', 'pentax'],
+    ['645Z', 'pentax']
+  ])('resolves the shared Ricoh Imaging manufacturer for %s', (model, expected) => {
+    const brand = matchBrand('RICOH IMAGING COMPANY, LTD.', model)
+    expect(brand?.id).toBe(expected)
+    expect(brand?.logo).toBe('/brands/' + expected + '.png')
+  })
+
   it('falls back to model matching', () => {
     expect(matchBrand(undefined, 'Apple iPhone 15 Pro')?.id).toBe('apple')
   })
@@ -63,11 +75,12 @@ describe('brand matching', () => {
 })
 
 describe('builtin templates', () => {
-  it('contains the seven presets with unique ids', () => {
-    expect(BUILTIN_TEMPLATES).toHaveLength(7)
-    expect(new Set(BUILTIN_TEMPLATES.map((t) => t.id)).size).toBe(7)
+  it('contains the eight presets with unique ids', () => {
+    expect(BUILTIN_TEMPLATES).toHaveLength(8)
+    expect(new Set(BUILTIN_TEMPLATES.map((t) => t.id)).size).toBe(8)
     expect(getBuiltinTemplate(DEFAULT_TEMPLATE_ID)?.id).toBe(DEFAULT_TEMPLATE_ID)
     // 经典/标准横幅已合并为单模板（用户决策）
+    expect(getBuiltinTemplate('banner-night')?.banner.bgColor).toBe('#101721')
     expect(BUILTIN_TEMPLATES.some((t) => t.id === 'banner')).toBe(true)
     expect(BUILTIN_TEMPLATES.some((t) => t.id === 'mi-classic' || t.id === 'banner-pro')).toBe(false)
   })

@@ -1,34 +1,52 @@
+import { readFile } from 'node:fs/promises'
+import path from 'node:path'
 import { ImageResponse } from 'next/og'
+import sharp from 'sharp'
+import { SealMark } from '@/components/ui/Wordmark'
 
-export const runtime = 'edge'
+export const dynamic = 'force-static'
 
-export function GET(): ImageResponse {
-  return new ImageResponse(
-    (
-      <div
-        style={{
-          height: '100%',
-          width: '100%',
-          display: 'flex',
-          flexDirection: 'column',
-          justifyContent: 'space-between',
-          background: '#08121f',
-          padding: 64
-        }}
-      >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <p style={{ color: '#e9eef2', fontSize: 56, fontWeight: 700, letterSpacing: 10, margin: 0 }}>
-            PICSEAL
-          </p>
-          <p style={{ color: '#9caabd', fontSize: 24, letterSpacing: 4, margin: 0 }}>
-            影像档案终端 / PHOTO ARCHIVE
-          </p>
-        </div>
-        <p style={{ color: '#d9ad7d', fontSize: 28, margin: 0 }}>
-          你的照片，配上它的出处 — 批量 · 本地 · EXIF 保留
-        </p>
-      </div>
+export async function GET(): Promise<ImageResponse> {
+  // Prepare the optical plate once at build time. All inputs ship with the project.
+  const [font, optic] = await Promise.all([
+    readFile(
+      path.join(process.cwd(), 'node_modules/@fontsource/archivo/files/archivo-latin-700-normal.woff')
     ),
-    { width: 1200, height: 630 }
+    sharp(path.join(process.cwd(), 'public/assets/objective-50-v2.webp')).resize(768).png().toBuffer()
+  ])
+
+  return new ImageResponse(
+    <div
+      style={{
+        display: 'flex',
+        width: '100%',
+        height: '100%',
+        position: 'relative',
+        background: 'linear-gradient(115deg, #07111f 24%, #1d3047 88%)',
+        padding: 64,
+        fontFamily: 'Archivo',
+        fontWeight: 700,
+        color: '#e9eef2'
+      }}
+    >
+      <img
+        src={`data:image/png;base64,${optic.toString('base64')}`}
+        width="768"
+        height="576"
+        alt=""
+        style={{ position: 'absolute', right: -8, top: 25 }}
+      />
+      <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+        <SealMark size={60} accent="#edb779" />
+        <div style={{ display: 'flex', flexDirection: 'column' }}>
+          <span style={{ fontSize: 78, letterSpacing: 10 }}>PICSEAL</span>
+          <span style={{ fontSize: 21, letterSpacing: 6, color: '#edb779' }}>PHOTO ARCHIVE</span>
+        </div>
+        <span style={{ fontSize: 15, letterSpacing: 3, color: '#becbd7' }}>
+          EXIF / CAMERA WATERMARKS / LOCAL
+        </span>
+      </div>
+    </div>,
+    { width: 1200, height: 630, fonts: [{ name: 'Archivo', weight: 700, data: font }] }
   )
 }

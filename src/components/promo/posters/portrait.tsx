@@ -48,7 +48,7 @@ export function GenXhsCover() {
       <TopChrome code="NO. PSL-2026-GEN // BROWSER LOCAL" />
       <div style={{ padding: '46px 4px 0' }}>
         <Headline zh="你的照片，配上它的出处" en="GIVE EVERY PHOTO ITS PROVENANCE" size={66} />
-        <Sub>相机品牌风格信息水印 · 解码 / 合成 / 导出，全程在你的浏览器本地完成。</Sub>
+        <Sub>相机品牌风格信息水印 / 解码 / 合成 / 导出，全程在你的浏览器本地完成。</Sub>
       </div>
       <PhotoSlot>
         <WatermarkRender
@@ -60,8 +60,8 @@ export function GenXhsCover() {
       <Features
         items={[
           ['01', '照片永不上传', 'LOCAL ONLY'],
-          ['02', '官方排版美学 · 17 品牌模板', 'OFFICIAL-STYLE LAYOUT'],
-          ['03', '批量流水线 · EXIF 完整保留', 'BATCH · EXIF PRESERVED']
+          ['02', '官方排版美学 / 17 品牌模板', 'OFFICIAL-STYLE LAYOUT'],
+          ['03', '批量流水线 / EXIF 完整保留', 'BATCH / EXIF PRESERVED']
         ]}
       />
       <div style={{ height: 26 }} />
@@ -85,7 +85,7 @@ export function GenXhsLocal() {
             <span style={{ display: 'flex', alignItems: 'center', gap: 12, fontSize: 18, fontWeight: 600 }}>
               <StatusDot tone="ok" /> 你的浏览器 / THIS BROWSER
             </span>
-            <span className="hud-label">解码 · 合成 · 导出</span>
+            <span className="hud-label">解码 / 合成 / 导出</span>
           </div>
           <div style={{ position: 'relative', height: 1, background: 'var(--line)' }}>
             <div style={{ position: 'absolute', left: '50%', top: -1, transform: 'translateX(-50%) rotate(-45deg)', transformOrigin: 'center', width: 22, height: 3, background: 'var(--color-nikon)' }} />
@@ -95,7 +95,7 @@ export function GenXhsLocal() {
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: 'var(--muted)' }}>
             <span className="hud-label">云端 / CLOUD</span>
-            <span className="hud-label">无 · NULL</span>
+            <span className="hud-label">无 / NULL</span>
           </div>
         </div>
       </div>
@@ -108,8 +108,8 @@ export function GenXhsLocal() {
       </PhotoSlot>
       <Features
         items={[
-          ['01', '离线可用 · PWA', 'WORKS OFFLINE'],
-          ['02', '无账号 · 无水印费用', 'NO ACCOUNT · FREE'],
+          ['01', '离线可用 / PWA', 'WORKS OFFLINE'],
+          ['02', '无账号 / 无水印费用', 'NO ACCOUNT / FREE'],
           ['03', '开源可查证', 'OPEN SOURCE, AUDITABLE']
         ]}
       />
@@ -167,8 +167,8 @@ export function GenXhsBatch() {
       <Features
         items={[
           ['01', '五通道导入：拖放 / 粘贴 / 文件夹 / ZIP', '5-CHANNEL IMPORT'],
-          ['02', '多线程渲染 · 内存峰值≈单张', 'WORKER POOL'],
-          ['03', '边渲染边打包 · 流式 ZIP', 'STREAMING ZIP']
+          ['02', '多线程渲染 / 内存峰值≈单张', 'WORKER POOL'],
+          ['03', '边渲染边打包 / 流式 ZIP', 'STREAMING ZIP']
         ]}
       />
       <div style={{ height: 26 }} />
@@ -181,7 +181,7 @@ export function GenXhsExif() {
   const fields: Array<[string, string, string]> = [
     ['$model', '机型', 'NIKON Z 8'],
     ['$lens', '镜头', 'NIKKOR Z 70-200mm f/2.8'],
-    ['$param', '参数', '70mm · f/2.8 · 1/500s · ISO 64'],
+    ['$param', '参数', '70mm / f/2.8 / 1/500s / ISO 64'],
     ['$datetime', '时间', '2025:05:01 18:42:07'],
     ['$gps', '定位', '39.9042° N, 116.4074° E']
   ]
@@ -274,9 +274,9 @@ export function NikXhsCover() {
       <Features
         accent={NIKON_ACCENT}
         items={[
-          ['01', 'Z 字红标 · 官方双笔画 Z 字形', 'Z MARK · OFFICIAL GLYPH'],
+          ['01', 'Z 字红标 / 官方双笔画 Z 字形', 'Z MARK / OFFICIAL GLYPH'],
           ['02', '机身铭牌 NIKON 字标复刻', 'BODY-PLATE WORDMARK'],
-          ['03', '放映室 · 尼康 Z 特调模式', 'CINEMA · NIKON Z MODE']
+          ['03', '放映室 / 尼康 Z 特调模式', 'CINEMA / NIKON Z MODE']
         ]}
       />
       <div style={{ height: 26 }} />
@@ -306,7 +306,7 @@ export function NikXhsGlyph() {
         accent={NIKON_ACCENT}
         items={[
           ['01', 'Z 6II / Z 6III 代际数字：Archivo 700', 'GENERATION NUMERALS'],
-          ['02', 'NIKKOR 不误匹配 · 只认 Z 系机型', 'NO FALSE MATCH'],
+          ['02', 'NIKKOR 不误匹配 / 只认 Z 系机型', 'NO FALSE MATCH'],
           ['03', '16 张尼康官方样片随附', '16 NIKON SAMPLES BUNDLED']
         ]}
       />
@@ -324,8 +324,8 @@ function GlyphSpecimens() {
         <div style={{ borderTop: '1px solid var(--line)', borderBottom: '1px solid var(--line)', padding: '30px 8px', display: 'flex', alignItems: 'center', gap: 30 }}>
           <span style={{ fontFamily: "'Picseal NikonZSymbol'", fontSize: 120, lineHeight: 1, color: NIKON_ACCENT }}>Z</span>
           <div>
-            <div style={{ fontSize: 21, fontWeight: 600 }}>Z 符号字形 · 红标</div>
-            <div className="hud-label" style={{ marginTop: 8 }}>SPECIAL ALPHABETS P04 · 双笔画斜切 · 仅 Z 系机型启用</div>
+            <div style={{ fontSize: 21, fontWeight: 600 }}>Z 符号字形 / 红标</div>
+            <div className="hud-label" style={{ marginTop: 8 }}>SPECIAL ALPHABETS P04 / 双笔画斜切 / 仅 Z 系机型启用</div>
           </div>
         </div>
         {/* NIKON 字标 */}
@@ -333,7 +333,7 @@ function GlyphSpecimens() {
           <span style={{ fontFamily: "'Picseal Nikon Wordmark'", fontStyle: 'italic', fontSize: 64, lineHeight: 1, letterSpacing: '0.02em' }}>NIKON</span>
           <div>
             <div style={{ fontSize: 21, fontWeight: 600 }}>机身铭牌字标</div>
-            <div className="hud-label" style={{ marginTop: 8 }}>NEXA BOLD · 合成斜体 · 恒随行色</div>
+            <div className="hud-label" style={{ marginTop: 8 }}>NEXA BOLD / 合成斜体 / 恒随行色</div>
           </div>
         </div>
         {/* 代际数字 */}
@@ -343,7 +343,7 @@ function GlyphSpecimens() {
           </span>
           <div>
             <div style={{ fontSize: 21, fontWeight: 600 }}>代际罗马数字</div>
-            <div className="hud-label" style={{ marginTop: 8 }}>ARCHIVO 700 · 宽字距 · Z 6II / Z 6III</div>
+            <div className="hud-label" style={{ marginTop: 8 }}>ARCHIVO 700 / 宽字距 / Z 6II / Z 6III</div>
           </div>
         </div>
       </div>
@@ -360,7 +360,7 @@ function GlyphLoader({ children }: { children: ReactNode }) {
 function useBrandFonts(families: string[]): void {
   useEffect(() => {
     promoJobStart()
-    const book = new FontBook()
+    const book = new FontBook(document.fonts)
     Promise.all(families.map((f) => book.ensureFamily(f as never, false)))
       .catch((err) => console.warn('[promo] specimen font load failed:', err))
       .finally(() => promoJobDone())
@@ -408,14 +408,14 @@ export function NikXhsCinema() {
             <span className="hud-label" style={{ color: '#fff', fontSize: 11 }}>REC</span>
           </div>
           <div style={{ position: 'absolute', right: 18, top: 14 }}>
-            <span className="hud-label" style={{ color: 'rgba(255,255,255,.72)', fontSize: 11 }}>1920×1080 · MP4</span>
+            <span className="hud-label" style={{ color: 'rgba(255,255,255,.72)', fontSize: 11 }}>1920×1080 / MP4</span>
           </div>
         </div>
       </PhotoSlot>
       <Features
         accent={NIKON_ACCENT}
         items={[
-          ['01', '尼康红 HUD · 片尾红卡', 'NIKON-RED HUD & END CARD'],
+          ['01', '尼康红 HUD / 片尾红卡', 'NIKON-RED HUD & END CARD'],
           ['02', '节拍响应的背景乐轨', 'BEAT-REACTIVE SCORE'],
           ['03', '所见即所得的画布录制', 'WYSIWYG CANVAS REC']
         ]}

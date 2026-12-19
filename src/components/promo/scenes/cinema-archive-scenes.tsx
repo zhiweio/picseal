@@ -65,7 +65,7 @@ const cinLoad: SceneDef = {
     return (
       <div style={full({ background: 'var(--stage)', overflow: 'hidden' })}>
         <div data-anim="hud" style={{ position: 'absolute', left: v ? 44 : 72, top: v ? 52 : 60, ...hudStyle(15) }}>
-          装片 16–48 张 · 拖拽定顺序 / LOAD THE REEL
+          装片 16–48 张 / 拖拽定顺序 / LOAD THE REEL
         </div>
         <div data-anim="strip" style={{ position: 'absolute', top: v ? '26%' : '30%', left: 0, display: 'flex', gap: 12, width: 'max-content' }}>
           {thumbs.map((f) => (
@@ -141,7 +141,7 @@ const cinPlay: SceneDef = {
             <span style={{ ...hudStyle(14), color: '#fff' }}>REC</span>
           </div>
           <div style={{ position: 'absolute', right: 20, top: 18, ...hudStyle(13), color: 'rgba(255,255,255,.7)' }}>
-            1920×1080 · MP4
+            1920×1080 / MP4
           </div>
         </div>
         <div style={{ position: 'absolute', left: v ? 44 : 72, right: v ? 44 : 72, bottom: v ? 56 : 64 }}>
@@ -232,15 +232,15 @@ const cinSpecs: SceneDef = {
   render: (aspect: Aspect) => {
     const v = aspect === '9x16'
     const rows: Array<[string, string]> = [
-      ['装片 16–48 张 · 拖拽定顺序', 'LOAD THE REEL'],
-      ['开场片段 · 配乐 · 可换可关', 'OPENING & SCORE'],
-      ['尼康红 HUD · 片尾红卡', 'NIKON-RED END CARD'],
-      ['所见即所录 · 直出 1080p MP4', 'WYSIWYG EXPORT']
+      ['装片 16–48 张 / 拖拽定顺序', 'LOAD THE REEL'],
+      ['开场片段 / 配乐 / 可换可关', 'OPENING & SCORE'],
+      ['尼康红 HUD / 片尾红卡', 'NIKON-RED END CARD'],
+      ['所见即所录 / 直出 1080p MP4', 'WYSIWYG EXPORT']
     ]
     return (
       <div style={full({ background: 'var(--page)', display: 'flex', alignItems: 'center', justifyContent: 'center' })}>
         <div data-anim="hud" style={{ position: 'absolute', left: v ? 44 : 72, top: v ? 52 : 64, ...hudStyle(15), color: nikonRed }}>
-          放映室 · 尼康 Z 特调 / NIKON Z MODE
+          放映室 / 尼康 Z 特调 / NIKON Z MODE
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 0, width: v ? '82%' : '62%' }}>
           {rows.map(([zh, en], i) => (
@@ -316,7 +316,7 @@ const arcIntake: SceneDef = {
     return (
       <div style={full({ background: 'var(--stage)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 30 })}>
         <div data-anim="hud" style={{ position: 'absolute', left: v ? 44 : 72, top: v ? 52 : 60, ...hudStyle(15) }}>
-          档案征集 · 本地解析 / ARCHIVE INTAKE
+          档案征集 / 本地解析 / ARCHIVE INTAKE
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12, width: v ? '82%' : '62%' }}>
           {INTAKE_FRAMES.map((f, i) => (
@@ -385,7 +385,7 @@ const arcDecrypt: SceneDef = {
             <span className="hud-label">FRAME</span>
             <span style={{ fontSize: 26, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>001</span>
           </div>
-          {[['机型', 'NIKON Z 8'], ['镜头', 'NIKKOR Z 24-70mm f/2.8 S'], ['参数', '24mm · f/2.8 · 1/250s · ISO 400'], ['时间', '2025-04-18 19:22:47']].map(([zh, val], i) => (
+          {[['机型', 'NIKON Z 8'], ['镜头', 'NIKKOR Z 24-70mm f/2.8 S'], ['参数', '24mm / f/2.8 / 1/250s / ISO 400'], ['时间', '2025-04-18 19:22:47']].map(([zh, val], i) => (
             <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', borderTop: '1px solid var(--line)', paddingTop: 10 }}>
               <span className="hud-label">{zh}</span>
               <span style={{ fontSize: 15, fontVariantNumeric: 'tabular-nums' }}>{val}</span>
@@ -463,10 +463,10 @@ const arcSpecs: SceneDef = {
   render: (aspect: Aspect) => {
     const v = aspect === '9x16'
     const rows: Array<[string, string]> = [
-      ['全程本地收录 · 不经网络', 'LOCAL INTAKE'],
-      ['120 张入馆 · 至多 432 格位', 'THE WALL AWAITS'],
-      ['按拍摄时间排布 · 点击解密', 'SORTED BY EXIF TIME'],
-      ['夜昼双主题 · 节拍涟漪', 'NIGHT & DAY']
+      ['全程本地收录 / 不经网络', 'LOCAL INTAKE'],
+      ['120 张入馆 / 至多 432 格位', 'THE WALL AWAITS'],
+      ['按拍摄时间排布 / 点击解密', 'SORTED BY EXIF TIME'],
+      ['夜昼双主题 / 节拍涟漪', 'NIGHT & DAY']
     ]
     return (
       <div style={full({ background: 'var(--page)', display: 'flex', alignItems: 'center', justifyContent: 'center' })}>

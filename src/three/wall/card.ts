@@ -18,24 +18,33 @@ export const CARD = {
   centerZ: 0
 } as const
 
-/** 照片装裱窗：悬浮于前盖板玻璃前方，四周留玻璃边 */
+/** 照片装裱窗：嵌入扩散板与前盖板之间，四周留玻璃边 */
 export const PRINT = {
   width: 3.72,
   height: 2.88,
   x: 0.103,
   y: CARD.centerY,
-  z: CARD.depth / 2 + 0.012
+  z: 0.006
 } as const
 
-/** 浏览态当前卡的常抬高度（demo MUSIC_PREVIEW_LIFT） */
-export const PREVIEW_LIFT = 0.9
-/** 检视态抬升：卡高 + 0.12（demo MUSIC_INSPECTION_LIFT） */
-export const INSPECTION_LIFT = CARD.height + 0.12
+/** The spindle is clear of the next slot before its yaw bearing engages. */
+export const PREVIEW_LIFT = CARD.height + 0.62
+export const INSPECTION_LIFT = CARD.height + 1.04
 /** 墙面基线：实例原点的静止 y（卡片几何自带 +1.85 中心高度） */
 export const BASE_Y = -4.6
 
+export const CASE_SURFACES = [
+  'Ivory_Edges',
+  'Frosted_Polymer',
+  'Optical_Diffuser',
+  'Titanium_Fasteners',
+  'Champagne_Index'
+] as const
+
+export type CaseSurface = (typeof CASE_SURFACES)[number]
+
 export interface CasePart {
-  surface: string
+  surface: CaseSurface
   geometry: THREE.BufferGeometry
 }
 
@@ -46,75 +55,63 @@ export interface CaseTemplate {
   dispose(): void
 }
 
-let templatePromise: Promise<CaseTemplate> | null = null
+/** Each scene owns a single copy. Its rack and hero share immutable shell buffers. */
+export async function loadCaseTemplate(): Promise<CaseTemplate> {
+  const gltf = await new GLTFLoader().loadAsync(mediaUrl(PHOTO_CASE_ASSET))
+  gltf.scene.updateMatrixWorld(true)
+  const geometry = new Map<string, THREE.BufferGeometry>()
+  gltf.scene.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return
+    const material = object.material as THREE.Material
+    const name = material.name.replace(/\.\d+$/, '')
+    geometry.set(name, object.geometry.applyMatrix4(object.matrixWorld))
+    material.dispose()
+  })
+  const box = new THREE.Box3()
+  const parts = CASE_SURFACES.map((surface) => {
+    const part = geometry.get(surface)
+    if (!part) throw new Error('photo-case.glb 缺少 ' + surface)
+    part.computeBoundingBox()
+    box.union(part.boundingBox!)
+    return { surface, geometry: part }
+  })
+  const size = box.getSize(new THREE.Vector3())
+  const center = box.getCenter(new THREE.Vector3())
+  if (
+    size.distanceTo(new THREE.Vector3(CARD.width, CARD.height, CARD.depth)) > 0.0001 ||
+    center.distanceTo(new THREE.Vector3(CARD.centerX, CARD.centerY, CARD.centerZ)) > 0.0001
+  )
+    throw new Error('photo-case.glb 尺寸异常 ' + size.toArray())
 
-export function loadCaseTemplate(): Promise<CaseTemplate> {
-  templatePromise ??= new GLTFLoader()
-    .loadAsync(mediaUrl(PHOTO_CASE_ASSET))
-    .then((gltf) => {
-      gltf.scene.updateMatrixWorld(true)
-      const parts: CasePart[] = []
-      gltf.scene.traverse((object) => {
-        if (!(object instanceof THREE.Mesh)) return
-        const surface = (object.material as THREE.Material).name.replace(/\.\d+$/, '')
-        parts.push({
-          surface,
-          geometry: object.geometry.clone().applyMatrix4(object.matrixWorld)
-        })
-      })
-      const surfaces = new Set(parts.map((p) => p.surface))
-      for (const required of ['Frosted_Polymer', 'Ivory_Edges', 'Optical_Diffuser'])
-        if (!surfaces.has(required)) throw new Error(`photo-case.glb 缺少 ${required} 表面`)
-      // bbox 断言：几何必须已在 three 最终坐标（宽 4.45 / 高 3.35 / 厚 0.14，中心 1.85）
-      const box = new THREE.Box3()
-      for (const part of parts) box.expandByObject(new THREE.Mesh(part.geometry))
-      const size = box.getSize(new THREE.Vector3())
-      const expected = new THREE.Vector3(CARD.width, CARD.height, CARD.depth)
-      if (size.distanceTo(expected) > 0.1)
-        throw new Error(`photo-case.glb 尺寸异常：${size.toArray()} ≠ ${expected.toArray()}`)
-      return {
-        parts,
-        buildAssembly(): THREE.Group {
-          const group = new THREE.Group()
-          for (const part of parts) {
-            const material = new THREE.MeshPhysicalMaterial()
-            configurePhotoGlass(part.surface, material)
-            const mesh = new THREE.Mesh(part.geometry, material)
-            mesh.userData.surface = part.surface
-            mesh.userData.photoShell = true
-            // 只有后扩散板投影：玻璃自身投影会污染透射观感（demo 同规则）
-            mesh.castShadow = part.surface === 'Optical_Diffuser'
-            mesh.receiveShadow = true
-            group.add(mesh)
-          }
-          const print = new THREE.Mesh(
-            printGeometry(),
-            new THREE.MeshLambertMaterial({ color: '#ffffff', toneMapped: false })
-          )
-          print.userData.print = true
-          print.receiveShadow = true
-          group.add(print)
-          return group
-        },
-        dispose(): void {
-          for (const part of parts) part.geometry.dispose()
-          printGeometryShared?.dispose()
-          printGeometryShared = null
-        }
+  return {
+    parts,
+    buildAssembly() {
+      const group = new THREE.Group()
+      for (const part of parts) {
+        const material = new THREE.MeshPhysicalMaterial()
+        configurePhotoGlass(part.surface, material)
+        const mesh = new THREE.Mesh(part.geometry, material)
+        mesh.userData.surface = part.surface
+        mesh.userData.photoShell = true
+        mesh.castShadow = part.surface === 'Optical_Diffuser'
+        mesh.receiveShadow = true
+        group.add(mesh)
       }
-    })
-    .catch((error) => {
-      templatePromise = null
-      throw error
-    })
-  return templatePromise
+      const print = new THREE.Mesh(
+        printGeometry(),
+        new THREE.MeshLambertMaterial({ color: '#ffffff', toneMapped: false })
+      )
+      print.userData.print = true
+      print.receiveShadow = true
+      group.add(print)
+      return group
+    },
+    dispose() {
+      for (const part of parts) part.geometry.dispose()
+    }
+  }
 }
 
-let printGeometryShared: THREE.PlaneGeometry | null = null
-
-function printGeometry(): THREE.PlaneGeometry {
-  printGeometryShared ??= new THREE.PlaneGeometry(PRINT.width, PRINT.height)
-  const geo = printGeometryShared.clone()
-  geo.translate(PRINT.x, PRINT.y, PRINT.z)
-  return geo
+export function printGeometry() {
+  return new THREE.PlaneGeometry(PRINT.width, PRINT.height).translate(PRINT.x, PRINT.y, PRINT.z)
 }

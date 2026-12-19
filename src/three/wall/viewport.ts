@@ -50,30 +50,22 @@ export function archiveFraming(
   height = Math.max(1, height)
   const aspect = width / height
   const portrait = isPortraitViewport(width, height)
-  const baseSpan = span + (5.9 - span) * detail
-  const portraitDetailSpan = Math.max(
-    6.3 / aspect,
-    (3.7 * height) / Math.max(100, 0.54 * height - 156)
-  )
-  const viewSpan = portrait
-    ? Math.max(baseSpan, 8.4 / aspect + (portraitDetailSpan - 8.4 / aspect) * detail)
-    : Math.max(baseSpan, (baseSpan * (16 / 9)) / aspect)
+  // Stay inside the reticle and leave room for the compact dossier below the glass.
+  const portraitDetailSpan = Math.max(5.24/aspect, (3.85*height)/Math.max(135, .61*height-138))
+  const minWidth=portrait?5.58+(portraitDetailSpan*aspect-5.58)*detail:10.43-1.41*detail
   return {
-    span: viewSpan,
+    span: Math.max(span,minWidth/aspect),
     portrait,
-    // 竖屏的选中卡刻意放在标题与导航之上方
-    previewY: portrait ? 0.36 : 0.5,
-    detailX: portrait ? 0.5 : compact ? 0.27 : 550 / 1920,
-    detailY: portrait ? 0.27 + 34 / height : compact ? 0.49 : 560 / 1080
+    previewY: portrait ? 0.455 : 0.445,
+    detailX: portrait ? 0.5 : compact ? 0.292 : 0.316,
+    detailY: portrait ? 0.26 + 26 / height : compact ? 0.49 : 560 / 1080
   }
 }
 
 /** 横屏每侧预留头部空间，超宽屏再多一点（正 camera-right/up 移动 = 画面中墙面偏左/偏下） */
 export function musicArchiveOffset(width: number, height: number): { x: number; y: number } {
-  if (isPortraitViewport(width, height)) return { x: 0, y: 0 }
-  const aspect = Math.max(1, width) / Math.max(1, height)
-  const wide = smoothstep01((aspect - 16 / 9) / (21 / 9 - 16 / 9))
-  return { x: 0.035 * wide, y: 0.08 + 0.02 * wide }
+  const wide = smoothstep01((width/Math.max(1,height) - 16/9) / .65)
+  return { x: -.012*wide, y: .012*wide }
 }
 
 function smoothstep01(t: number): number {
