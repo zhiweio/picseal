@@ -1,29 +1,9 @@
 import { mediaUrl } from '@/core/media-url'
 import { usePhotos } from '@/stores/photos'
+import { sampleIds, SAMPLE_FILE } from './sample-ids'
 
-/** Bundled originals with attribution in CREDITS.md. The first six are a mixed-format test roll. */
-export const negatives = [
-  'leica-m11-11',
-  'nikon-z-8-04',
-  'fujifilm-x-t5-11',
-  'sony-ilce-7rm3-02',
-  'canon-eos-5d-mark-iii-01',
-  'hasselblad-x2d-100c-14',
-  'ricoh-gr-iiix-10',
-  'leica-m10-02',
-  'panasonic-lumix-dc-s5-16',
-  'fujifilm-x100v-06',
-  'canon-eos-r5-13',
-  'sony-ilce-7rm3-06',
-  'nikon-z-8-16',
-  'om-system-om-1-04',
-  'leica-m11-13',
-  'hasselblad-x2d-100c-06',
-  'nikon-z-6-iii-05',
-  'fujifilm-x100v-01',
-  'sony-ilce-7rm5-07',
-  'leica-m10-09'
-] as const
+/** First six frames alternate landscape and portrait for the studio test roll. */
+export const negatives = Object.values(sampleIds)
 
 interface SampleEntry {
   id: string
@@ -32,13 +12,13 @@ interface SampleEntry {
 
 export async function loadSampleList(signal?: AbortSignal): Promise<SampleEntry[]> {
   try {
-    const res = await fetch(mediaUrl('/samples/manifest.json'), { cache: 'no-cache', signal })
+    const res = await fetch(mediaUrl('/samples/manifest.json?v=2'), { cache: 'no-cache', signal })
     if (res.ok) {
       const list: SampleEntry[] = await res.json()
       if (
         Array.isArray(list) &&
         list.length >= negatives.length &&
-        list.every((item) => typeof item?.id === 'string' && /^[\w-]+\.jpg$/i.test(item.file))
+        list.every((item) => typeof item?.id === 'string' && item.file === item.id + '.jpg' && SAMPLE_FILE.test(item.file))
       )
         return list
     }
@@ -48,9 +28,9 @@ export async function loadSampleList(signal?: AbortSignal): Promise<SampleEntry[
   return negatives.map((id) => ({ id, file: id + '.jpg' }))
 }
 
-/** Only accepts a bundled filename. A user filename must never become a request. */
+/** Only accepts a versioned sample filename. A user filename must never become a request. */
 export async function sampleFile(name: string, signal?: AbortSignal): Promise<File> {
-  if (!/^[\w-]+\.jpg$/i.test(name)) throw new Error('Invalid sample')
+  if (!SAMPLE_FILE.test(name)) throw new Error('Invalid sample')
   const res = await fetch(mediaUrl('/samples/' + name), { signal })
   if (!res.ok) throw new Error(name)
   const blob = await res.blob()

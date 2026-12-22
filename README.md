@@ -11,7 +11,7 @@ Camera-brand style photo watermarks, generated entirely in your browser.
 [![Next.js 15](https://img.shields.io/badge/Next.js-15-000000.svg)](https://nextjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6.svg)](https://www.typescriptlang.org/)
 [![Tests](https://img.shields.io/badge/tests-Vitest-6e9f18.svg)](#快速开始)
-[![Deploy](https://img.shields.io/badge/Deploy-Vercel-000000.svg)](#部署)
+[![Deploy](https://img.shields.io/badge/Deploy-Cloudflare_Workers-F38020.svg)](#部署)
 
 **简体中文** · [English](README.en.md)
 
@@ -23,27 +23,15 @@ PICSEAL 为照片生成相机品牌风格的信息水印 —— 机型 / 镜头 
 
 产品主线：**导入 → 调样 → 定稿 → 批量 → 交付** —— 单张调样看效果，满意后锁定配置，整卷照片一键产出，ZIP 打包交付；选出的作品还能进**放映室**（特调尼康 Z 模式），一键剪出"尼康战歌"配乐的作品集电影，直传 bilibili。
 
-## 界面预览
+## 在线体验
 
-**落地页 · 3D 影像档案墙** —— 夜间墨色画廊中铺满视场的磨砂玻璃档案盒阵列，滚动浏览，指针拂过泛起波场、悬停抬升抽屉：
-
-![3D 影像档案墙](docs/screenshots/landing.png)
-
-点击任意一帧抽出检视：样片以真实水印横幅实渲，附机型 / 参数 / 时间，可一键进工作台调样：
-
-![检视单帧](docs/screenshots/landing-open.png)
-
-**工作室 · 单张调样** —— 7 款模板实时预览，EXIF 字段自动填充：
-
-![工作室](docs/screenshots/studio.png)
-
-**放映室 · 特调尼康 Z 模式** —— 《白日梦想家》经典片段作片头，"尼康战歌"配乐，尼康红 END 卡收尾；悬浮 Eumig 放映机沿真实光路，把环形胶片投上磨砂玻璃相片盒屏幕。1920×1080 MP4 一键导出，直传 bilibili：
-
-![放映室](docs/screenshots/cinema.png)
+- [浏览 3D 影像档案墙](https://picseal.zhiweio.me/zh)，打开单帧查看机身、镜头、曝光参数和拍摄时间。
+- [进入工作台](https://picseal.zhiweio.me/zh/studio)，载入横竖交替的 6 张跨品牌测试卷，预览 8 款水印。
+- [打开放映室](https://picseal.zhiweio.me/zh/cinema)，编排照片并在浏览器里导出 1920 × 1080 影片。
 
 ## ✨ 特性
 
-- **7 款内置模板**：横幅 Banner / 装裱卡片 / 雾面卡片 / Z 字红标 / 角标参数 / 图注 / 居中标识。排版度量逐项移植自 [semi-utils](https://github.com/leslievan/semi-utils) 的 WatermarkFilter：12% 底边距、30% 槽位行盒高、5% 行间距、行盒对齐、右栏贴分隔线、同一横幅共享字号（超宽自动收缩）；渲染内核可切换——pica（WebGL Lanczos）+ unsharp 锐化（默认）或渐进半缩，保障小字号与品牌 Logo 的位图质量
+- **8 款内置模板** 横幅 Banner / 夜色横幅 / 装裱卡片 / 雾面卡片 / Z 字红标 / 角标参数 / 图注 / 居中标识。排版度量逐项移植自 [semi-utils](https://github.com/leslievan/semi-utils) 的 WatermarkFilter：12% 底边距、30% 槽位行盒高、5% 行间距、行盒对齐、右栏贴分隔线、同一横幅共享字号（超宽自动收缩）；渲染内核可切换——pica（WebGL Lanczos）+ unsharp 锐化（默认）或渐进半缩，保障小字号与品牌 Logo 的位图质量
 - **11 款水印字体**：Archivo（默认）/ Roboto / 阿里巴巴普惠体 / MiSans / Bebas Neue / Oswald / Playfair Display / 思源宋体 / 霞鹜文楷 / 得意黑 / 马善政毛笔楷书，按族分组、大小可调
 - **批量生产线**：拖拽 / 粘贴 / 文件夹 / **ZIP 压缩包** 五通道导入 → 实时预览 + A/B 对比 → 预设定稿（localStorage / JSON 导入导出）→ Worker 池并行批量 → **流式 ZIP 打包下载**（边产边压，File System Access 直写磁盘优先）
 - **EXIF 完整保留**：导出时把原始拍摄信息写回文件，覆盖全部输出格式（JPEG / PNG / WebP），支持跨格式（HEIC 原图 → JPEG 输出），写入时自动重置 Orientation 防止二次旋转
@@ -51,7 +39,7 @@ PICSEAL 为照片生成相机品牌风格的信息水印 —— 机型 / 镜头 
 - **3D 影像档案墙**（落地页）：墨色 / 暖调双主题画廊 + 铺满视场的磨砂玻璃档案盒阵列（物理透射材质）+ 指针波场与悬停抬升 + 点击检视（焦点滑动转场，单帧以真实水印横幅实渲）+ SSAO / 景深 / SMAA 后处理。交互与动效深度移植自 [Rhine-Music-Demo](https://github.com/RonaldDeng/Rhine-Music-Demo)（MIT）
 - **节拍律动 BGM**：WebAudio 谱通量检测鼓点，墙面随节奏泛起涟漪；内置 CC0 曲目（[Komiku — Childhood scene](https://commons.wikimedia.org/wiki/File:Komiku_-_01_-_Childhood_scene.ogg)），支持载入你自己的音源（仅存本地 IndexedDB），可一键关闭
 - **深浅双主题 · 中英双语 · PWA** · RhineLab 终端视觉（直角 / 1px 规则线 / 双语微标签 / 650ms 变量插值切换）
-- **本地优先**：零上传、零账号、离线可用；示例样片均来自 Wikimedia Commons 自由许可
+- **本地处理** 无需账号，个人照片始终留在浏览器。公开样片通过 CDN 加载，首次浏览需要联网。
 
 ## 🚀 快速开始
 
@@ -66,9 +54,11 @@ pnpm typecheck  # tsc --noEmit
 pnpm build      # 生产构建
 ```
 
-> 内置样片库由 `scripts/fetch-samples.mjs` 从 Wikimedia Commons 按相机分类采集（验证 EXIF + 质量门槛 + 署名合规），仓库已含 160 张成品；如需重建：`node scripts/fetch-samples.mjs`。
+样片库收录 99 位作者的 132 张 CC0 和公有领域作品。应用自身分发[样片清单](public/samples/manifest.json)，JPEG 从 Cloudflare R2 加载，新克隆仓库即可运行。仅重建样片库时需要执行 `pnpm samples:fetch`，逐张署名见 [CREDITS.md](CREDITS.md)。
 
 ## 🐳 部署
+
+**Cloudflare Workers** 托管[在线站点](https://picseal.zhiweio.me/zh)。运行 `pnpm build:cloudflare` 导出站点，使用 `pnpm deploy:cloudflare --dry-run` 预检。权限、上线顺序和回退步骤见[运维手册](docs/media-cdn.md)。
 
 **Vercel**（零配置）：仓库已含 [`vercel.json`](vercel.json)（Next.js 框架预设，区域 hkg1），一键导入即可：
 
@@ -132,7 +122,7 @@ scripts/                 样片采集 / WASM 构建
 - **[Rhine-Music-Demo](https://github.com/RonaldDeng/Rhine-Music-Demo)**（MIT，© LBEILC / RonaldDeng，源自 [RhineLabUI](https://github.com/LBEILC/RhineLabUI)）—— 落地页 3D 档案墙的设计与动效来源：磨砂玻璃档案盒、纵深巷道、长焦压缩视场、临界阻尼弹簧、波场位移与后处理链路均移植自它的实现。
 - [little_exif](https://github.com/TechnikTobi/little_exif)（MIT/Apache）· [exifr](https://github.com/MikeKovarik/exifr)（MIT）· [fflate](https://github.com/101arrowz/fflate)（MIT）· [pica](https://github.com/nodeca/pica) · [idb-keyval](https://github.com/jakearchibald/idb-keyval) · [three.js](https://github.com/mrdoob/three.js) · [Next.js](https://nextjs.org/) · [Radix UI](https://www.radix-ui.com/) · [Tailwind CSS](https://tailwindcss.com/) · [Zustand](https://github.com/pmndrs/zustand) · [Zod](https://zod.dev/)
 - 字体：Archivo · Bebas Neue · Oswald · Playfair Display · Roboto · Noto Serif SC · 霞鹜文楷 · 得意黑 · 马善政毛笔楷书（均 OFL）、阿里巴巴普惠体、MiSans（免费商用授权，许可文本见 `public/fonts/licenses/`）
-- 内置 BGM：Komiku（CC0，见 `public/audio/CREDITS.md`）；放映室演示素材：开场片段《白日梦想家》(2013) 影迷剪辑 © 20th Century Fox、配乐 *Welcome Home* — Radical Face © Bear Tree Records（均来自网络、仅作演示、侵删，见 `public/cinema/CREDITS.md`）；示例照片来自 Wikimedia Commons（署名见 [CREDITS.md](CREDITS.md)）
+- 内置 BGM：Komiku（CC0，见 `public/audio/CREDITS.md`）；放映室演示素材：开场片段《白日梦想家》(2013) 影迷剪辑 © 20th Century Fox、配乐 *Welcome Home* — Radical Face © Bear Tree Records（均来自网络、仅作演示、侵删，见 `public/cinema/CREDITS.md`）；样片来源和许可见 [CREDITS.md](CREDITS.md)
 
 ## 📄 License
 

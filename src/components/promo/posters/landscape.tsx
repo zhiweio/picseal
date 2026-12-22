@@ -1,5 +1,6 @@
 'use client'
 
+import { samplePath } from '@/lib/sample-ids'
 import type { CSSProperties, ReactNode } from 'react'
 import { WatermarkRender } from '../WatermarkRender'
 import { BottomChrome, FeatureRow, Frame, StatusDot, TopChrome } from './parts'
@@ -84,7 +85,7 @@ export function GenX() {
       photo={
         <WatermarkRender
           alt="banner render"
-          job={{ sample: '/samples/fujifilm-x100v-04.jpg', templateId: 'banner' }}
+          job={{ sample: samplePath('camel'), templateId: 'banner' }}
           style={{ ...photoFit, maxHeight: '94%' }}
         />
       }
@@ -116,7 +117,7 @@ export function NikX() {
       photo={
         <WatermarkRender
           alt="nikon-z render"
-          job={{ sample: '/samples/nikon-z-8-04.jpg', templateId: 'nikon-z' }}
+          job={{ sample: samplePath('quetzal'), templateId: 'nikon-z' }}
           style={{ ...photoFit, maxHeight: '94%' }}
         />
       }

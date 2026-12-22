@@ -3,6 +3,7 @@
  * 前置：pnpm dev 运行中。用法：pnpm tsx promo/scripts/record-usage.ts
  * 输出：promo/out/video/usage-raw.webm
  */
+import { loadPromoSamples } from './load-samples'
 import { chromium } from 'playwright'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -17,11 +18,6 @@ function mark(step: string, zh: string, en: string): void {
   if (timeline.length) timeline[timeline.length - 1]!.t1 = Date.now() - T0
   timeline.push({ step, zh, en, t0: Date.now() - T0, t1: 0 })
 }
-
-const SAMPLES = [
-  'nikon-z-8-04', 'nikon-z-8-01', 'nikon-z-6-iii-09', 'nikon-z-6-iii-05',
-  'nikon-d850-06', 'nikon-d850-12', 'nikon-d780-03', 'nikon-z-8-15'
-].map((f) => resolve(import.meta.dirname, `../../public/samples/${f}.jpg`))
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
@@ -73,11 +69,11 @@ async function main(): Promise<void> {
   await installCursor(page)
   await sleep(1200)
 
-  // 1. 导入一卷尼康样片
-  mark('import', '拖入一卷尼康样片', 'Drop a roll of Nikon shots')
+  // 1. 导入一卷精选样片
+  mark('import', '拖入一卷精选样片', 'Drop a roll of featured photos')
   const fileInput = page.locator('input[type="file"][accept*="image/jpeg"]').first()
   await glide(page, 960, 520)
-  await fileInput.setInputFiles(SAMPLES)
+  await fileInput.setInputFiles(await loadPromoSamples(8))
   await sleep(3500)
 
   // 2. 选「Z 字红标」模板

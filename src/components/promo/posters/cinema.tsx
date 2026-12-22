@@ -1,5 +1,6 @@
 'use client'
 
+import { samplePath } from '@/lib/sample-ids'
 import type { CSSProperties } from 'react'
 import { WatermarkRender } from '../WatermarkRender'
 import { BottomChrome, FeatureRow, FinCard, Frame, Headline, LandscapeBackdropShell, PhotoSlot, ScreenFrame, StatusDot, TopChrome } from './parts'
@@ -35,7 +36,7 @@ export function CinXhsCover() {
         <ScreenFrame style={{ width: '86%' }}>
           <WatermarkRender
             alt="screen frame"
-            job={{ sample: '/samples/nikon-z-6-iii-05.jpg', templateId: 'corner-minimal', maxLongEdge: 1600 }}
+            job={{ sample: samplePath('concert'), templateId: 'corner-minimal', maxLongEdge: 1600 }}
             style={{ ...photoFit, maxHeight: '92%' }}
           />
           <div style={{ position: 'absolute', left: 16, bottom: 12, display: 'flex', alignItems: 'baseline', gap: 10 }}>
@@ -57,9 +58,9 @@ export function CinXhsCover() {
 
 export function CinXhsSteps() {
   const steps: Array<[string, string, string, string]> = [
-    ['01', '装片 / LOAD', '拖入或挑选 16–48 张，拖拽缩略图自定义放映顺序', 'nikon-z-8-01'],
-    ['02', '配剪 / SCORE', '开场片段与配乐可换可关，红卡片尾自动生成', 'nikon-d850-06'],
-    ['03', '开演 / SCREEN', '放映并录制：1920×1080 / 30fps / MP4 直下', 'nikon-z-8-15']
+    ['01', '装片 / LOAD', '拖入或挑选 16–48 张，拖拽缩略图自定义放映顺序', samplePath('balloon')],
+    ['02', '配剪 / SCORE', '开场片段与配乐可换可关，红卡片尾自动生成', samplePath('alpine')],
+    ['03', '开演 / SCREEN', '放映并录制：1920×1080 / 30fps / MP4 直下', samplePath('lantern')]
   ]
   return (
     <Frame w={P34.w} h={P34.h} accent={NIKON} backdrop={{ src: '/promo/tex-filmgrain.jpg', opacity: 0.85, grain: false, tint: 'rgba(8, 18, 31, 0.55)' }}>
@@ -71,7 +72,7 @@ export function CinXhsSteps() {
         {steps.map(([i, title, desc, sample]) => (
           <div key={i} style={{ border: '1px solid var(--line)', background: 'rgba(8, 18, 31, 0.62)', padding: '20px 26px', display: 'grid', gridTemplateColumns: '150px 1fr', gap: 22, alignItems: 'center' }}>
             <ScreenFrame rec={false} spec="">
-              <WatermarkRender alt={title} job={{ sample: `/samples/${sample}.jpg`, templateId: 'corner-minimal', maxLongEdge: 900 }} style={{ ...photoFit, maxHeight: '88%' }} />
+              <WatermarkRender alt={title} job={{ sample, templateId: 'corner-minimal', maxLongEdge: 900 }} style={{ ...photoFit, maxHeight: '88%' }} />
             </ScreenFrame>
             <div>
               <div style={{ fontSize: 22, fontWeight: 700, letterSpacing: '0.04em' }}>
@@ -121,7 +122,7 @@ export function CinX() {
       <ScreenFrame style={{ width: '88%' }}>
         <WatermarkRender
           alt="screen frame"
-          job={{ sample: '/samples/nikon-z-6-iii-05.jpg', templateId: 'corner-minimal', maxLongEdge: 1500 }}
+          job={{ sample: samplePath('concert'), templateId: 'corner-minimal', maxLongEdge: 1500 }}
           style={{ ...photoFit, maxHeight: '92%' }}
         />
       </ScreenFrame>
@@ -150,7 +151,7 @@ export function CinDouyin() {
         <ScreenFrame style={{ width: '90%' }}>
           <WatermarkRender
             alt="screen frame"
-            job={{ sample: '/samples/nikon-z-6-iii-05.jpg', templateId: 'corner-minimal', maxLongEdge: 1400 }}
+            job={{ sample: samplePath('concert'), templateId: 'corner-minimal', maxLongEdge: 1400 }}
             style={{ ...photoFit, maxHeight: '92%' }}
           />
         </ScreenFrame>

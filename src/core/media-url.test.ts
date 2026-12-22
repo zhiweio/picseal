@@ -6,19 +6,34 @@ describe('mediaUrl', () => {
     vi.resetModules()
   })
 
-  it('未设置 NEXT_PUBLIC_MEDIA_BASE 时原样返回（本地兜底，行为与现状一致）', async () => {
+  it('未配置媒体域名时仅样片 JPG 使用默认 CDN', async () => {
+    vi.stubEnv('BUILD_CLOUDFLARE', '')
     vi.stubEnv('NEXT_PUBLIC_MEDIA_BASE', '')
     const { mediaUrl } = await import('./media-url')
-    expect(mediaUrl('/samples/sony-ilce-7m3-02.jpg')).toBe('/samples/sony-ilce-7m3-02.jpg')
+    expect(mediaUrl('/samples/demo-abcdef.jpg')).toBe('https://media.zhiweio.me/samples/demo-abcdef.jpg')
+    expect(mediaUrl('/samples/manifest.json?v=2')).toBe('/samples/manifest.json?v=2')
+    expect(mediaUrl('/samples/sub/test.jpg')).toBe('/samples/sub/test.jpg')
+    expect(mediaUrl('/fonts/example.woff2')).toBe('/fonts/example.woff2')
     expect(mediaUrl('/audio/bgm.mp3')).toBe('/audio/bgm.mp3')
   })
 
-  it('设置后把根相对路径改写为 CDN 绝对 URL，容忍尾斜杠', async () => {
-    vi.stubEnv('NEXT_PUBLIC_MEDIA_BASE', 'https://media.zhiweio.me/')
+  it('uses range-capable R2 for Workers audio and video while serving credits and local fonts', async () => {
+    vi.stubEnv('BUILD_CLOUDFLARE', '1')
+    vi.stubEnv('NEXT_PUBLIC_MEDIA_BASE', '')
     const { mediaUrl } = await import('./media-url')
-    expect(mediaUrl('/samples/a.jpg')).toBe('https://media.zhiweio.me/samples/a.jpg')
+    expect(mediaUrl('/cinema/intro.mp4')).toBe('https://media.zhiweio.me/cinema/intro.mp4')
+    expect(mediaUrl('/audio/bgm.mp3')).toBe('https://media.zhiweio.me/audio/bgm.mp3')
+    expect(mediaUrl('/fonts/brands/sony-sst.woff')).toBe('/fonts/brands/sony-sst.woff')
+    expect(mediaUrl('/cinema/CREDITS.md')).toBe('/cinema/CREDITS.md')
+  })
+
+  it('设置后把根相对路径改写为 CDN 绝对 URL，容忍尾斜杠', async () => {
+    vi.stubEnv('NEXT_PUBLIC_MEDIA_BASE', 'https://media.example/')
+    const { mediaUrl } = await import('./media-url')
+    expect(mediaUrl('/samples/a.jpg')).toBe('https://media.example/samples/a.jpg')
+    expect(mediaUrl('/promo/tex-filmgrain.jpg')).toBe('/promo/tex-filmgrain.jpg')
     expect(mediaUrl('/fonts/wm/mi-sans-400.woff2')).toBe(
-      'https://media.zhiweio.me/fonts/wm/mi-sans-400.woff2'
+      'https://media.example/fonts/wm/mi-sans-400.woff2'
     )
   })
 
@@ -52,6 +67,7 @@ describe('mediaUrl', () => {
   it('manifest 与署名文档始终由应用自身分发（不走 CDN，保新鲜）', async () => {
     vi.stubEnv('NEXT_PUBLIC_MEDIA_BASE', 'https://media.zhiweio.me')
     const { mediaUrl } = await import('./media-url')
+    expect(mediaUrl('/samples/manifest.json?v=2')).toBe('/samples/manifest.json?v=2')
     expect(mediaUrl('/samples/manifest.json')).toBe('/samples/manifest.json')
     expect(mediaUrl('/cinema/CREDITS.md')).toBe('/cinema/CREDITS.md')
     expect(mediaUrl('/audio/CREDITS.md')).toBe('/audio/CREDITS.md')

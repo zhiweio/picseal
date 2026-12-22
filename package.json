@@ -17,7 +17,11 @@
     "typecheck": "tsc --noEmit",
     "lint": "next lint",
     "build:wasm": "node scripts/build-wasm.mjs",
-    "sync:media": "node scripts/sync-media-r2.mjs"
+    "sync:media": "node scripts/sync-media-r2.mjs",
+    "samples:fetch": "node scripts/fetch-samples.mjs",
+    "samples:verify": "node scripts/verify-samples.mjs",
+    "build:cloudflare": "BUILD_CLOUDFLARE=1 next build && node scripts/pack-cloudflare.mjs",
+    "deploy:cloudflare": "pnpm dlx cf@1.3.0 deploy --prebuilt"
   },
   "dependencies": {
     "@radix-ui/react-select": "^2.4.4",
@@ -44,6 +48,7 @@
     "zustand": "^5.0.3"
   },
   "devDependencies": {
+    "@cloudflare/build-output-utils": "1.0.5",
     "@fontsource/archivo": "^5.3.0",
     "@fontsource/bebas-neue": "^5.3.0",
     "@fontsource/oswald": "^5.3.0",
@@ -54,6 +59,7 @@
     "@types/react": "^19.0.8",
     "@types/react-dom": "^19.0.3",
     "@types/three": "^0.183.1",
+    "entities": "^7.0.1",
     "iconv-lite": "^0.7.3",
     "playwright": "^1.63.0",
     "sharp": "^0.35.5",

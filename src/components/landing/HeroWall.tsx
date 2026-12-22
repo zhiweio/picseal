@@ -17,6 +17,7 @@ import {
 import { ThemeToggle, LangToggle } from '@/components/Toggles'
 import { Wordmark } from '@/components/ui/Wordmark'
 import { StatusDot } from '@/components/ui/primitives'
+import { sampleIds } from '@/lib/sample-ids'
 import { ingest, sampleFile, loadSampleList } from '@/lib/samples'
 import { BlobUrlCache } from '@/lib/preview-cache'
 import { useSettings } from '@/stores/settings'
@@ -143,8 +144,8 @@ export function HeroWall() {
       .then((list) => {
         if (controller.signal.aborted) return
         const samples = list.slice(0, WALL_CAPACITY)
-        // Centre the mountain study with the original four exposure readings.
-        const start = samples.findIndex((item) => item.id === 'fujifilm-x-t5-11')
+        // Centre the Mount Fuji reflection on the initial wall.
+        const start = samples.findIndex((item) => item.id === sampleIds.fuji)
         const offset = (Math.max(0, start) - (220 % samples.length) + samples.length) % samples.length
         setSampleList([...samples.slice(offset), ...samples.slice(0, offset)])
       })

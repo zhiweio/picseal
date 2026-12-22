@@ -141,7 +141,7 @@ export function formatParams(meta: PhotoMeta): string {
   const focal = meta.focal35 ?? meta.focalLength
   if (focal !== undefined) parts.push(`${stripZero(focal)}mm`)
   if (meta.fNumber !== undefined) parts.push(`f/${stripZero(meta.fNumber)}`)
-  if (meta.exposureTime !== undefined) parts.push(`${formatShutter(meta.exposureTime)}s`)
+  if (meta.exposureTime !== undefined) parts.push(`${formatShutter(meta.exposureTime).replace(/″$/, '')}s`)
   if (meta.iso !== undefined) parts.push(`ISO${Math.round(meta.iso)}`)
   return parts.join(' ')
 }

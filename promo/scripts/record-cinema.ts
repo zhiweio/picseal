@@ -4,20 +4,13 @@
  * 用法：pnpm tsx promo/scripts/record-cinema.ts
  * 输出：promo/out/video/cinema-real-raw.webm + cinema-real-film.mp4（产品导出件）
  */
+import { loadPromoSamples } from './load-samples'
 import { chromium } from 'playwright'
 import { mkdirSync, writeFileSync, readdirSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 const BASE = process.env.PROMO_BASE ?? 'http://localhost:3000'
 const OUT_DIR = resolve(import.meta.dirname, '../out/video')
-
-const SAMPLES = [
-  'nikon-z-8-04', 'nikon-z-8-01', 'nikon-z-6-iii-09', 'nikon-z-6-iii-05',
-  'nikon-d850-06', 'nikon-d850-12', 'nikon-d780-03', 'nikon-z-8-15',
-  'nikon-d850-03', 'nikon-d850-04', 'nikon-d850-05', 'nikon-d780-04',
-  'nikon-z-6-iii-12', 'nikon-d850-07', 'nikon-d850-08', 'nikon-z-8-16',
-  'nikon-d850-09', 'nikon-d780-03', 'nikon-z-6-iii-05', 'nikon-z-8-04'
-].map((f) => resolve(import.meta.dirname, `../../public/samples/${f}.jpg`))
 
 const timeline: Array<{ step: string; zh: string; en: string; t0: number; t1: number }> = []
 const T0 = Date.now()
@@ -71,8 +64,8 @@ async function main(): Promise<void> {
   await sleep(1500)
 
   // 1. 空状态装片
-  mark('load', '拖入一卷尼康照片', 'Drop a roll of Nikon shots')
-  await page.setInputFiles('input[type="file"][accept*="image/jpeg"]', SAMPLES)
+  mark('load', '拖入一卷精选照片', 'Drop a roll of featured photos')
+  await page.setInputFiles('input[type="file"][accept*="image/jpeg"]', await loadPromoSamples(20))
   await sleep(5000)
 
   // 2. 挑片：自动预选 → 确认

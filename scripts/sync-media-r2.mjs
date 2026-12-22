@@ -7,6 +7,8 @@
  * 用法：
  *   pnpm sync:media            # dry-run，仅列出将要上传的对象与元数据
  *   pnpm sync:media --apply    # 实际上传（远端 ETag == 本地 MD5 时跳过）
+ *   pnpm sync:media --samples-only --apply   # 只发布当前清单引用的成片，最后更新清单备份
+ *   pnpm sync:media --prune-samples         # 独立清理步骤，先验证整批远端对象，加 --apply 生效
  *   pnpm sync:media --only assets/photo-case.glb  # 仅匹配指定本地文件，--only 可重复
  *
  * 缓存策略与 docs/media-cdn.md 一致：
@@ -54,14 +56,20 @@ const CONTENT_TYPES = {
 }
 
 const {
-  values: { apply, force, only }
+  values: { apply, force, only, 'samples-only': samplesOnly, 'prune-samples': prune }
 } = parseArgs({
   options: {
     apply: { type: 'boolean' },
     force: { type: 'boolean' },
+    'samples-only': { type: 'boolean' },
+    'prune-samples': { type: 'boolean' },
     only: { type: 'string', multiple: true }
   }
 })
+
+if ([Boolean(only), samplesOnly, prune].filter(Boolean).length > 1 || (prune && force)) {
+  throw new Error('--only, --samples-only and --prune-samples are separate modes. Pruning cannot use --force.')
+}
 
 /* ── 凭据：进程 env 优先，其次 .env.r2（本地私密文件，gitignore） ── */
 function loadEnvFile(path) {
@@ -93,8 +101,8 @@ function objectUrl(key) {
   return `${API}/accounts/${ACCOUNT}/r2/buckets/${BUCKET}/objects/${encodeURIComponent(key)}`
 }
 
-/** 拉取桶内全部对象的 {key → etag}（分页遍历；ETag 即单段 PUT 的 MD5） */
-async function remoteEtags() {
+/** 拉取桶内对象的 ETag 和 HTTP 元数据（分页遍历；ETag 即单段 PUT 的 MD5） */
+async function remoteObjects() {
   const map = new Map()
   let cursor = ''
   for (;;) {
@@ -105,7 +113,7 @@ async function remoteEtags() {
     if (!res.ok) throw new Error(`list objects HTTP ${res.status}`)
     const body = await res.json()
     if (!body.success) throw new Error(`list objects failed: ${JSON.stringify(body.errors)}`)
-    for (const obj of body.result ?? []) map.set(obj.key, obj.etag?.replace(/"/g, ''))
+    for (const obj of body.result ?? []) map.set(obj.key, { etag: obj.etag?.replace(/"/g, ''), ...obj.http_metadata })
     cursor = body.result_info?.cursor ?? ''
     if (!cursor) return map
   }
@@ -123,11 +131,51 @@ async function walk(dir) {
   return out
 }
 
-const files = []
-for (const dir of SYNC_DIRS) {
-  files.push(...(await walk(join(PUBLIC, dir))))
+const MANIFEST = 'samples/manifest.json'
+const manifestFile = join(PUBLIC, MANIFEST)
+const paths = new Map()
+const wantsSamples = !only || only.some(key => key.startsWith('samples/'))
+
+if (!samplesOnly && !prune) {
+  for (const dir of SYNC_DIRS) {
+    if (dir === 'samples') continue
+    for (const file of await walk(join(PUBLIC, dir))) {
+      paths.set(relative(PUBLIC, file).replaceAll('\\', '/'), file)
+    }
+  }
 }
-const paths = new Map(files.map((file) => [relative(PUBLIC, file).split('\\').join('/'), file]))
+
+if (wantsSamples) {
+  const manifest = JSON.parse(await readFile(manifestFile, 'utf8'))
+  const required = new Set()
+  if (!Array.isArray(manifest) || !manifest.length) throw new Error('Empty sample manifest')
+  for (const entry of manifest) {
+    if (!/^[\w-]+-[a-f0-9]{8}\.jpg$/.test(entry.file) || entry.id + '.jpg' !== entry.file || required.has(entry.file)) {
+      throw new Error('Invalid or duplicate sample in manifest')
+    }
+    required.add(entry.file)
+  }
+  const local = new Map()
+  for (const dir of [join(ROOT, '.cache/samples'), join(PUBLIC, 'samples')]) {
+    const entries = await readdir(dir, { withFileTypes: true }).catch(error => {
+      if (error.code === 'ENOENT') return []
+      throw error
+    })
+    for (const entry of entries) {
+      if (entry.isFile() && required.has(entry.name)) local.set('samples/' + entry.name, join(dir, entry.name))
+    }
+  }
+  if (local.size === required.size) {
+    for (const [key, file] of local) paths.set(key, file)
+    paths.set(MANIFEST, manifestFile)
+  } else if (samplesOnly || prune || only?.includes(MANIFEST)) {
+    throw new Error(`Incomplete sample cache (${local.size}/${required.size}), run pnpm samples:fetch first`)
+  } else if (only) {
+    for (const [key, file] of local) paths.set(key, file)
+  } else {
+    console.log(`跳过样片和清单备份（本地 ${local.size}/${required.size}），继续同步其他媒体`)
+  }
+}
 const selected = new Set(only ?? paths.keys())
 for (const path of selected) {
   if (!paths.has(path)) throw new Error(`Unknown media path: ${path}`)
@@ -182,6 +230,10 @@ for (const path of selected) {
     path === 'assets/photo-case.glb'
       ? `assets/photo-case.${createHash('sha256').update(buffer).digest('hex').slice(0, 12)}.glb`
       : path
+  if (key.startsWith('samples/') && key.endsWith('.jpg')) {
+    const hash = createHash('sha256').update(buffer).digest('hex').slice(0, 8)
+    if (!key.endsWith('-' + hash + '.jpg')) throw new Error(`Sample hash mismatch: ${key}`)
+  }
   const md5 = createHash('md5').update(buffer).digest('hex')
   const info = await stat(file)
   totalBytes += info.size
@@ -196,53 +248,63 @@ for (const path of selected) {
   })
 }
 
-// A scoped change needs a verified remote manifest. Never expand it to a full upload.
-const remote = force
-  ? new Map()
-  : await remoteEtags().catch((error) => {
-      if (only) throw error
-      return new Map()
-    })
-const pending = jobs.filter((j) => remote.get(j.key) !== j.md5)
-const unchanged = jobs.length - pending.length
-
-console.log(
-  `桶 ${BUCKET}（media 自定义域）｜扫描 ${jobs.length} 个文件 ${(totalBytes / 1048576).toFixed(1)}MB` +
-    (unchanged ? `｜远端已一致 ${unchanged} 个` : '')
-)
-if (!apply) {
-  for (const j of pending) {
-    console.log(
-      `  [dry] ${j.key} (${(j.size / 1024).toFixed(0)}KB) ${j.contentType.split(';')[0]} ← ${j.cacheControl}`
-    )
-  }
-  console.log(`\ndry-run 完成：${pending.length} 个待上传。加 --apply 实际执行。`)
-  process.exit(0)
+function matches(objects, job) {
+  const stored = objects.get(job.key)
+  if (stored?.etag !== job.md5) return false
+  return !job.key.startsWith('samples/') ||
+    (stored.cacheControl === job.cacheControl && stored.contentType === job.contentType)
 }
 
-let done = 0
-let failed = 0
-const CONCURRENCY = 8
-const queue = [...pending]
-await Promise.all(
-  Array.from({ length: CONCURRENCY }, async () => {
-    for (;;) {
-      const job = queue.shift()
-      if (!job) return
+async function runBatch(items, action) {
+  const queue = [...items]
+  const errors = []
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    for (let item; (item = queue.shift()); ) {
       try {
-        await uploadOne(job)
-        done++
-        process.stdout.write(`\r上传 ${done}/${pending.length}  ${job.key}`)
-      } catch (err) {
-        failed++
-        console.error(`\n失败 ${job.key}: ${err.message}`)
+        await action(item)
+        console.log(item.key)
+      } catch (error) {
+        errors.push(`${item.key}: ${error.message}`)
       }
     }
-  })
-)
-console.log(
-  failed
-    ? `\n完成：成功 ${done}，失败 ${failed}（重跑本脚本可断点续传，已上传对象会跳过）`
-    : `\n完成：${done} 个对象已就位。`
-)
-process.exit(failed ? 1 : 0)
+  }))
+  if (errors.length) throw new Error(errors.join('\n'))
+}
+
+const remote = force ? new Map() : await remoteObjects()
+const pending = jobs.filter(job => !matches(remote, job))
+console.log(`桶 ${BUCKET}，检查 ${jobs.length} 个对象，共 ${(totalBytes / 1048576).toFixed(1)} MiB`)
+
+if (prune) {
+  if (pending.length) throw new Error(`远端有 ${pending.length} 个样片或清单不匹配，停止清理`)
+  const stale = [...remote.keys()]
+    .filter(key => /^samples\/[^/]+\.jpg$/i.test(key) && !selected.has(key))
+    .map(key => ({ key }))
+  console.log(`${apply ? '删除' : '预览删除'} ${stale.length} 个旧样片`)
+  if (!apply) for (const { key } of stale) console.log('[dry] ' + key)
+  else if (stale.length) {
+    await runBatch(stale, async ({ key }) => {
+      const response = await fetch(objectUrl(key), {
+        method: 'DELETE', headers: { Authorization: `Bearer ${TOKEN}` }
+      })
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    })
+    const after = await remoteObjects()
+    if (jobs.some(job => !matches(after, job)) || stale.some(({ key }) => after.has(key))) {
+      throw new Error('样片清理后的远端复核失败')
+    }
+  }
+} else if (!apply) {
+  for (const job of pending) console.log(`[dry] ${job.key}  ${job.contentType}  ${job.cacheControl}`)
+  console.log(`待上传 ${pending.length} 个对象。加 --apply 实际执行。`)
+} else {
+  await runBatch(pending.filter(job => job.key !== MANIFEST), uploadOne)
+  const manifest = pending.find(job => job.key === MANIFEST)
+  if (manifest) await uploadOne(manifest)
+  if (pending.length) {
+    const after = await remoteObjects()
+    const failed = jobs.filter(job => !matches(after, job))
+    if (failed.length) throw new Error('远端复核失败: ' + failed.map(job => job.key).join(', '))
+  }
+  console.log(`上传 ${pending.length}，已一致 ${jobs.length - pending.length}。`)
+}

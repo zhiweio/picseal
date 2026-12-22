@@ -12,15 +12,23 @@ import { BUILTIN_TEMPLATES } from '@/core/templates/builtin'
 import { getRenderPool } from '@/workers/pool'
 import { useSettings } from '@/stores/settings'
 import { collectDroppedFiles } from '@/lib/drop'
-import { sampleFile, negatives, ingest } from '@/lib/samples'
+import { sampleFile, ingest } from '@/lib/samples'
+import { sampleIds } from '@/lib/sample-ids'
 import { CornerBrackets, StatusDot, TermButton } from '@/components/ui/primitives'
 import { LangToggle, ThemeToggle } from '@/components/Toggles'
+
+const specimens = [
+  { name: 'Leica', id: sampleIds.lakeside },
+  { name: 'Nikon', id: sampleIds.quetzal },
+  { name: 'Fujifilm', id: sampleIds.bridge },
+  { name: 'Sony', id: sampleIds.fuji }
+] as const
 
 export function Landing() {
   const t = useTranslations()
   const router = useRouter()
   const [selected, setSelected] = useState(0)
-  const [brand, setBrand] = useState(0)
+  const [specimen, setSpecimen] = useState<(typeof specimens)[number]>(specimens[0])
   const template = BUILTIN_TEMPLATES[selected]!
   const [preview, setPreview] = useState<{
     file: File
@@ -30,7 +38,7 @@ export function Landing() {
     key: string
     inset: string
   } | null>(null)
-  const key = template.id + ':' + brand
+  const key = template.id + ':' + specimen.id
   const [attempt, retry] = useState(0)
   const [large, setLarge] = useState(false)
   const [opening, setOpening] = useState(false)
@@ -56,7 +64,7 @@ export function Landing() {
     const { signal } = controller
     setFailed(false)
     void (async () => {
-      const file = await sampleFile(negatives[brand] + '.jpg', signal)
+      const file = await sampleFile(specimen.id + '.jpg', signal)
       const meta = await readPhotoMeta(file)
       if (signal.aborted) return
       const result = await getRenderPool().run(
@@ -91,7 +99,7 @@ export function Landing() {
       if (!signal.aborted) setFailed(true)
     })
     return () => controller.abort()
-  }, [brand, template, key, attempt])
+  }, [specimen, template, key, attempt])
   useEffect(
     () => () => {
       if (preview) URL.revokeObjectURL(preview.url)
@@ -188,14 +196,14 @@ export function Landing() {
               </div>
               <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex divide-x divide-line border border-line">
-                  {['Leica', 'Nikon', 'Fujifilm', 'Sony'].map((name, i) => (
+                  {specimens.map((item) => (
                     <button
-                      key={name}
-                      aria-pressed={brand === i}
+                      key={item.id}
+                      aria-pressed={specimen.id === item.id}
                       className="h-8 px-3 text-[11px] uppercase tracking-wider text-muted hover:text-ink aria-pressed:bg-surface-hi aria-pressed:text-accent"
-                      onClick={() => setBrand(i)}
+                      onClick={() => setSpecimen(item)}
                     >
-                      {name}
+                      {item.name}
                     </button>
                   ))}
                 </div>

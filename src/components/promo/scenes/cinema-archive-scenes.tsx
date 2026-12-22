@@ -1,5 +1,6 @@
 'use client'
 
+import { samplePath, sampleIds, sampleLabels } from '@/lib/sample-ids'
 import { mediaUrl } from '@/core/media-url'
 import { WatermarkRender } from '../WatermarkRender'
 import { full, gold, hudStyle, nikonRed, type Aspect, type SceneDef } from './scene-kit'
@@ -61,7 +62,7 @@ const cinLoad: SceneDef = {
   dur: 5,
   render: (aspect: Aspect) => {
     const v = aspect === '9x16'
-    const thumbs = ['/samples/nikon-z-8-01.jpg', '/samples/nikon-z-8-04.jpg', '/samples/leica-m10-08.jpg', '/samples/nikon-z-6-iii-05.jpg', '/samples/nikon-d850-06.jpg', '/samples/nikon-z-6-iii-09.jpg']
+    const thumbs = [samplePath('balloon'), samplePath('quetzal'), samplePath('lakeside'), samplePath('concert'), samplePath('alpine'), samplePath('skyline')]
     return (
       <div style={full({ background: 'var(--stage)', overflow: 'hidden' })}>
         <div data-anim="hud" style={{ position: 'absolute', left: v ? 44 : 72, top: v ? 52 : 60, ...hudStyle(15) }}>
@@ -71,7 +72,7 @@ const cinLoad: SceneDef = {
           {thumbs.map((f) => (
             <div key={f} style={{ height: v ? 380 : 300, width: v ? 560 : 480, overflow: 'hidden', flexShrink: 0, border: '1px solid var(--line)' }}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={f} alt="" style={imgCover} loading="eager" />
+              <img src={mediaUrl(f)} alt="" style={imgCover} loading="eager" />
             </div>
           ))}
         </div>
@@ -114,10 +115,10 @@ const cinLoad: SceneDef = {
 
 /** S3 放映：幕布帧轮换 + REC + FRAME 计数 + 红色进度线 */
 const PLAY_FRAMES = [
-  { file: '/samples/nikon-z-8-04.jpg', tpl: 'nikon-z' },
-  { file: '/samples/leica-m10-08.jpg', tpl: 'card-shadow' },
-  { file: '/samples/nikon-z-8-01.jpg', tpl: 'corner-minimal' },
-  { file: '/samples/leica-m11-16.jpg', tpl: 'caption' }
+  { file: samplePath('quetzal'), tpl: 'nikon-z' },
+  { file: samplePath('lakeside'), tpl: 'card-shadow' },
+  { file: samplePath('balloon'), tpl: 'corner-minimal' },
+  { file: samplePath('coast'), tpl: 'caption' }
 ] as const
 
 const cinPlay: SceneDef = {
@@ -301,12 +302,7 @@ const arcWall: SceneDef = {
 }
 
 /** S2 征集：格位逐格点亮 + 计数 000→118 */
-const INTAKE_FRAMES = [
-  '/samples/nikon-z-8-04.jpg', '/samples/leica-m10-08.jpg', '/samples/fujifilm-x100v-04.jpg',
-  '/samples/nikon-z-8-01.jpg', '/samples/leica-m11-16.jpg', '/samples/fujifilm-x-t5-10.jpg',
-  '/samples/nikon-z-6-iii-09.jpg', '/samples/nikon-d850-06.jpg', '/samples/leica-m11-13.jpg',
-  '/samples/nikon-z-8-15.jpg', '/samples/leica-m11-16.jpg', '/samples/nikon-z-6-iii-05.jpg'
-]
+const INTAKE_FRAMES = Object.values(sampleIds).slice(0, 12).map(id => `/samples/${id}.jpg`)
 
 const arcIntake: SceneDef = {
   id: 'arc-intake',
@@ -322,7 +318,7 @@ const arcIntake: SceneDef = {
           {INTAKE_FRAMES.map((f, i) => (
             <div key={i} data-anim={`s${i}`} style={{ aspectRatio: '4.45 / 3.35', border: '1px solid var(--line)', background: 'rgba(10,20,34,.6)', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center', visibility: 'hidden' }}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={f} alt="" style={{ ...imgCover, objectFit: 'cover' }} loading="eager" />
+              <img src={mediaUrl(f)} alt="" style={{ ...imgCover, objectFit: 'cover' }} loading="eager" />
             </div>
           ))}
         </div>
@@ -365,6 +361,7 @@ const arcDecrypt: SceneDef = {
   id: 'arc-decrypt',
   dur: 6,
   render: (aspect: Aspect) => {
+    const { model, lens, params, taken } = sampleLabels.quetzal
     const v = aspect === '9x16'
     return (
       <div style={full({ background: 'var(--stage)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: v ? 40 : 70, flexDirection: v ? 'column' : 'row', padding: v ? '120px 40px 60px' : '0' })}>
@@ -375,7 +372,7 @@ const arcDecrypt: SceneDef = {
         <div data-anim="frame" style={{ position: 'relative', width: v ? '86%' : '44%', overflow: 'hidden', border: '1px solid var(--line)' }}>
           <WatermarkRender
             alt="decrypt frame"
-            job={{ sample: '/samples/nikon-z-8-04.jpg', templateId: 'nikon-z', maxLongEdge: 1500 }}
+            job={{ sample: samplePath('quetzal'), templateId: 'nikon-z', maxLongEdge: 1500 }}
             style={{ ...photoFit, maxHeight: v ? 620 : 520 }}
           />
           <div data-anim="scan" style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 2, background: `linear-gradient(90deg, transparent, ${gold}, transparent)`, opacity: 0.95 }} />
@@ -385,7 +382,7 @@ const arcDecrypt: SceneDef = {
             <span className="hud-label">FRAME</span>
             <span style={{ fontSize: 26, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>001</span>
           </div>
-          {[['机型', 'NIKON Z 8'], ['镜头', 'NIKKOR Z 24-70mm f/2.8 S'], ['参数', '24mm / f/2.8 / 1/250s / ISO 400'], ['时间', '2025-04-18 19:22:47']].map(([zh, val], i) => (
+          {[['机型', model], ['镜头', lens], ['参数', params], ['时间', taken]].map(([zh, val], i) => (
             <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', borderTop: '1px solid var(--line)', paddingTop: 10 }}>
               <span className="hud-label">{zh}</span>
               <span style={{ fontSize: 15, fontVariantNumeric: 'tabular-nums' }}>{val}</span>

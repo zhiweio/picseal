@@ -1,15 +1,12 @@
+'use client'
+
+import { Suspense } from 'react'
+import { useSearchParams } from 'next/navigation'
 import { PromoApp } from '@/components/promo/PromoApp'
 
-export default async function PromoPage({
-  searchParams
-}: {
-  searchParams: Promise<Record<string, string | string[] | undefined>>
-}) {
-  const sp = await searchParams
-  const one = (k: string): string | undefined => {
-    const v = sp[k]
-    return typeof v === 'string' ? v : undefined
-  }
+function PromoQuery() {
+  const params = useSearchParams()
+  const one = (key: string) => params.get(key) ?? undefined
   return (
     <PromoApp
       posterId={one('poster')}
@@ -20,5 +17,13 @@ export default async function PromoPage({
       wmSample={one('sample')}
       wmTemplate={one('tpl')}
     />
+  )
+}
+
+export default function PromoPage() {
+  return (
+    <Suspense>
+      <PromoQuery />
+    </Suspense>
   )
 }

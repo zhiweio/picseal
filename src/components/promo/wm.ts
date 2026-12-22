@@ -4,14 +4,12 @@ import { readPhotoMeta } from '@/core/exif/reader'
 import { getRenderPool } from '@/workers/pool'
 import { getBuiltinTemplate } from '@/core/templates/builtin'
 import { mediaUrl } from '@/core/media-url'
-import type { PhotoMeta, WatermarkTemplate } from '@/core/types'
+import { SAMPLE_FILE } from '@/lib/sample-ids'
+import type { WatermarkTemplate } from '@/core/types'
 
 export interface WmJob {
-  /** public 下的样片路径，如 '/samples/nikon-z-8-04.jpg' */
   sample: string
   templateId: string
-  /** 无 EXIF 的生成图或需要定制文案时手动指定元数据（尼康字形门控按 brandId + model） */
-  metaOverride?: PhotoMeta
   font?: string
   fontScale?: number
   markColor?: string
@@ -23,10 +21,14 @@ export interface WmJob {
  * 返回 blob URL 供 <img> 展示。仅浏览器环境可运行。
  */
 export async function renderWm(job: WmJob): Promise<string> {
+  const prefix = '/samples/'
+  if (!job.sample.startsWith(prefix) || !SAMPLE_FILE.test(job.sample.slice(prefix.length))) {
+    throw new Error('Invalid sample path')
+  }
   const res = await fetch(mediaUrl(job.sample))
   if (!res.ok) throw new Error(`sample fetch failed: ${job.sample}`)
   const blob = await res.blob()
-  const meta = job.metaOverride ?? (await readPhotoMeta(blob))
+  const meta = await readPhotoMeta(blob)
 
   const base = getBuiltinTemplate(job.templateId)
   if (!base) throw new Error(`unknown template: ${job.templateId}`)

@@ -3,6 +3,7 @@
  * 前置：pnpm dev 运行中。用法：pnpm tsx promo/scripts/capture-wm-frames.ts
  * 输出：art/promo_render/textures/<name>.png
  */
+import { samplePath } from '../../src/lib/sample-ids'
 import { chromium } from 'playwright'
 import { mkdirSync, rmSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
@@ -12,16 +13,16 @@ const BASE = process.env.PROMO_BASE ?? 'http://localhost:3000'
 const OUT = resolve(import.meta.dirname, '../../art/promo_render/textures')
 
 const FRAMES: Array<{ name: string; sample: string; tpl: string }> = [
-  { name: 'nikon-z-jellyfish', sample: '/samples/nikon-z-8-04.jpg', tpl: 'nikon-z' },
-  { name: 'leica-nyc-card', sample: '/samples/leica-m10-08.jpg', tpl: 'card-shadow' },
-  { name: 'fuji-mountain-blur', sample: '/samples/fujifilm-x-t5-10.jpg', tpl: 'card-blur' },
-  { name: 'nikon-marathon-corner', sample: '/samples/nikon-z-8-01.jpg', tpl: 'corner-minimal' },
-  { name: 'leica-lake-caption', sample: '/samples/leica-m11-16.jpg', tpl: 'caption' },
-  { name: 'fuji-redcar-banner', sample: '/samples/fujifilm-x100v-04.jpg', tpl: 'banner' },
-  { name: 'nikon-concert-corner', sample: '/samples/nikon-z-6-iii-05.jpg', tpl: 'corner-minimal' },
-  { name: 'leica-storm-logo', sample: '/samples/leica-m11-13.jpg', tpl: 'center-logo' },
-  { name: 'nikon-bike-z', sample: '/samples/nikon-z-6-iii-09.jpg', tpl: 'nikon-z' },
-  { name: 'nikon-skyline-banner', sample: '/samples/nikon-z-8-15.jpg', tpl: 'banner' }
+  { name: 'nikon-z-jellyfish', sample: samplePath('quetzal'), tpl: 'nikon-z' },
+  { name: 'leica-nyc-card', sample: samplePath('lakeside'), tpl: 'card-shadow' },
+  { name: 'fuji-mountain-blur', sample: samplePath('fuji'), tpl: 'card-blur' },
+  { name: 'nikon-marathon-corner', sample: samplePath('balloon'), tpl: 'corner-minimal' },
+  { name: 'leica-lake-caption', sample: samplePath('lakeside'), tpl: 'caption' },
+  { name: 'fuji-redcar-banner', sample: samplePath('camel'), tpl: 'banner' },
+  { name: 'nikon-concert-corner', sample: samplePath('concert'), tpl: 'corner-minimal' },
+  { name: 'leica-storm-logo', sample: samplePath('eclipse'), tpl: 'center-logo' },
+  { name: 'nikon-bike-z', sample: samplePath('skyline'), tpl: 'nikon-z' },
+  { name: 'nikon-skyline-banner', sample: samplePath('lantern'), tpl: 'banner' }
 ]
 
 async function main(): Promise<void> {

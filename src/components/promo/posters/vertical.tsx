@@ -1,5 +1,6 @@
 'use client'
 
+import { samplePath } from '@/lib/sample-ids'
 import type { CSSProperties } from 'react'
 import { WatermarkRender } from '../WatermarkRender'
 import { BottomChrome, FeatureRow, Frame, Headline, PhotoSlot, StatusDot, TopChrome } from './parts'
@@ -23,7 +24,7 @@ export function GenDouyin() {
       <PhotoSlot>
         <WatermarkRender
           alt="banner render"
-          job={{ sample: '/samples/fujifilm-x100v-04.jpg', templateId: 'banner' }}
+          job={{ sample: samplePath('camel'), templateId: 'banner' }}
           style={{ ...photoFit, maxHeight: '90%' }}
         />
       </PhotoSlot>
@@ -57,7 +58,7 @@ export function NikDouyin() {
       <PhotoSlot>
         <WatermarkRender
           alt="nikon-z render"
-          job={{ sample: '/samples/nikon-z-8-04.jpg', templateId: 'nikon-z' }}
+          job={{ sample: samplePath('quetzal'), templateId: 'nikon-z' }}
           style={{ ...photoFit, maxHeight: '90%' }}
         />
       </PhotoSlot>

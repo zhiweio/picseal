@@ -11,7 +11,7 @@ Camera-brand style photo watermarks, generated entirely in your browser.
 [![Next.js 15](https://img.shields.io/badge/Next.js-15-000000.svg)](https://nextjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6.svg)](https://www.typescriptlang.org/)
 [![Tests](https://img.shields.io/badge/tests-Vitest-6e9f18.svg)](#quick-start)
-[![Deploy](https://img.shields.io/badge/Deploy-Vercel-000000.svg)](#deployment)
+[![Deploy](https://img.shields.io/badge/Deploy-Cloudflare_Workers-F38020.svg)](#deployment)
 
 [简体中文](README.md) · **English**
 
@@ -23,27 +23,15 @@ PICSEAL adds camera-brand style info watermarks — body / lens / exposure param
 
 The pipeline: **Import → Tune → Lock → Batch → Deliver** — preview a single frame, lock the preset once you're happy, then produce the whole roll in one click and deliver as a ZIP. Your best shots can then go to the **Projection Room** — a tuned Nikon Z mode — and become a one-click collection film scored with the "Nikon anthem", ready to upload to Bilibili.
 
-## Preview
+## Live preview
 
-**Landing · 3D photo archive wall** — a night-ink gallery filled wall-to-wall with frosted-glass archive cases; scroll to browse, the pointer raises a wave field, hovering lifts a drawer:
-
-![3D photo archive wall](docs/screenshots/landing.png)
-
-Click any frame to pull it out for inspection — the sample is rendered with a real watermark banner, annotated with body / exposure / date, one click into the studio:
-
-![Frame inspection](docs/screenshots/landing-open.png)
-
-**Studio · single-frame tuning** — 7 live templates with automatic EXIF field fill:
-
-![Studio](docs/screenshots/studio.png)
-
-**Projection Room · tuned Nikon Z mode** — a classic *The Secret Life of Walter Mitty* clip opens the film, the "Nikon anthem" scores it, and a Nikon-red END card closes; a floating Eumig projector throws the circular film strip onto a frosted-glass photo-case screen along a real light path. One-click 1920×1080 MP4 export, ready for Bilibili:
-
-![Projection Room](docs/screenshots/cinema.png)
+- [Explore the archive wall](https://picseal.zhiweio.me/en) and inspect each frame’s camera, lens, exposure and capture time.
+- [Load the six-frame test roll in Studio](https://picseal.zhiweio.me/en/studio). The roll alternates landscape and portrait shots across six brands.
+- [Open the Projection Room](https://picseal.zhiweio.me/en/cinema) to create a 1920 × 1080 film.
 
 ## ✨ Features
 
-- **7 built-in templates**: Banner / Mounted Card / Frosted Card / Z Mark / Corner Data / Caption / Center Mark. Layout metrics ported item-by-item from [semi-utils](https://github.com/leslievan/semi-utils)' `WatermarkFilter`: 12% bottom margin, 30% slot line-box height, 5% line gap, line-box alignment, right column hugs the divider, one shared font size per banner (auto shrink on overflow); pluggable resize kernel — pica (WebGL Lanczos) + unsharp sharpening (default) or progressive halving — keeps small type and brand logos crisp
+- **8 built-in templates** Banner / Night Banner / Mounted Card / Frosted Card / Z Mark / Corner Data / Caption / Center Mark. Layout metrics ported item-by-item from [semi-utils](https://github.com/leslievan/semi-utils)' `WatermarkFilter`: 12% bottom margin, 30% slot line-box height, 5% line gap, line-box alignment, right column hugs the divider, one shared font size per banner (auto shrink on overflow); pluggable resize kernel — pica (WebGL Lanczos) + unsharp sharpening (default) or progressive halving — keeps small type and brand logos crisp
 - **11 watermark font families**: Archivo (default) / Roboto / Alibaba PuHuiTi / MiSans / Bebas Neue / Oswald / Playfair Display / Noto Serif SC / LXGW WenKai / Smiley Sans / Ma Shan Zheng calligraphy, grouped by family with adjustable size
 - **Batch pipeline**: drag / paste / folder / **ZIP archive** import → live preview + A/B compare → preset lock (localStorage / JSON import & export) → parallel worker pool → **streamed ZIP download** (compress while producing, File System Access direct write first)
 - **Full EXIF preservation**: original capture metadata is written back on export across all output formats (JPEG / PNG / WebP), cross-format supported (HEIC original → JPEG output), Orientation reset on write to prevent double rotation
@@ -51,7 +39,7 @@ Click any frame to pull it out for inspection — the sample is rendered with a 
 - **3D photo archive wall** (landing): night-ink / warm dual-theme gallery + full-frame array of frosted-glass archive cases (physical transmission materials) + pointer-following wave & hover lift + tap-to-inspect with a focus-slide transition (the inspected frame is rendered with a real watermark banner) + SSAO / depth-of-field / SMAA post-processing. Interaction and motion deeply ported from [Rhine-Music-Demo](https://github.com/RonaldDeng/Rhine-Music-Demo) (MIT)
 - **Beat-synced BGM**: WebAudio spectral-flux onset detection ripples the wall to the beat; ships with a CC0 track ([Komiku — Childhood scene](https://commons.wikimedia.org/wiki/File:Komiku_-_01_-_Childhood_scene.ogg)), and you can load your own audio (stored locally in IndexedDB)
 - **Dark & light themes · bilingual (zh/en) · PWA** · RhineLab terminal visual language (square corners / 1px rules / bilingual micro labels / 650ms color interpolation)
-- **Local-first**: zero uploads, zero accounts, works offline; sample photos come from Wikimedia Commons under free licenses
+- **Local processing** keeps your photos in the browser without an account. Loading the public samples from the CDN requires a connection.
 
 ## 🚀 Quick Start
 
@@ -66,9 +54,11 @@ pnpm typecheck  # tsc --noEmit
 pnpm build      # production build
 ```
 
-> The bundled sample library is collected from Wikimedia Commons by `scripts/fetch-samples.mjs` (per-camera categories, EXIF validation, quality gates, proper attribution). The repo ships 160 finished samples; to rebuild: `node scripts/fetch-samples.mjs`.
+The archive features 132 hand-picked CC0 and public-domain photos from 99 contributors. The app serves the [manifest](public/samples/manifest.json) and loads the JPEGs from Cloudflare R2. A fresh checkout needs no local sample files. Use `pnpm samples:fetch` only to rebuild the [credited collection](CREDITS.md).
 
 ## 🐳 Deployment
+
+**Cloudflare Workers** serves [the live site](https://picseal.zhiweio.me/en). Run `pnpm build:cloudflare` to export the site and `pnpm deploy:cloudflare --dry-run` to check the deployment. See the [deployment guide](docs/media-cdn.md) for access, release order and rollback.
 
 **Vercel** (zero config): the repo ships [`vercel.json`](vercel.json) (Next.js framework preset, region hkg1); import and go:
 
@@ -132,7 +122,7 @@ This project stands on the shoulders of these excellent open-source projects —
 - **[Rhine-Music-Demo](https://github.com/RonaldDeng/Rhine-Music-Demo)** (MIT, © LBEILC / RonaldDeng, based on [RhineLabUI](https://github.com/LBEILC/RhineLabUI)) — the design and motion source of the landing page's 3D archive wall: frosted-glass archive cases, deep lanes, long-lens compressed FOV, critically-damped springs, wave-field displacement and the post-processing chain are all ported from its implementation.
 - [little_exif](https://github.com/TechnikTobi/little_exif) (MIT/Apache) · [exifr](https://github.com/MikeKovarik/exifr) (MIT) · [fflate](https://github.com/101arrowz/fflate) (MIT) · [pica](https://github.com/nodeca/pica) · [idb-keyval](https://github.com/jakearchibald/idb-keyval) · [three.js](https://github.com/mrdoob/three.js) · [Next.js](https://nextjs.org/) · [Radix UI](https://www.radix-ui.com/) · [Tailwind CSS](https://tailwindcss.com/) · [Zustand](https://github.com/pmndrs/zustand) · [Zod](https://zod.dev/)
 - Fonts: Archivo · Bebas Neue · Oswald · Playfair Display · Roboto · Noto Serif SC · LXGW WenKai · Smiley Sans · Ma Shan Zheng (all OFL), Alibaba PuHuiTi, MiSans (free commercial license, see `public/fonts/licenses/`)
-- Bundled BGM: Komiku (CC0, see `public/audio/CREDITS.md`); Projection Room demo media: opening clip from *The Secret Life of Walter Mitty* (2013), a fan edit © 20th Century Fox, and the soundtrack *Welcome Home* — Radical Face © Bear Tree Records (sourced from the web for demo only; will be removed upon request, see `public/cinema/CREDITS.md`); sample photos from Wikimedia Commons (attribution in [CREDITS.md](CREDITS.md))
+- Bundled BGM: Komiku (CC0, see `public/audio/CREDITS.md`); Projection Room demo media: opening clip from *The Secret Life of Walter Mitty* (2013), a fan edit © 20th Century Fox, and the soundtrack *Welcome Home* — Radical Face © Bear Tree Records (sourced from the web for demo only; will be removed upon request, see `public/cinema/CREDITS.md`); [sample photo credits and licenses](CREDITS.md)
 
 ## 📄 License
 

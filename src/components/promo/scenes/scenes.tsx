@@ -1,5 +1,6 @@
 'use client'
 
+import { samplePath, sampleIds } from '@/lib/sample-ids'
 import { mediaUrl } from '@/core/media-url'
 import { WatermarkRender } from '../WatermarkRender'
 import { full, gold, hudStyle, inkDim, nikonRed, type Aspect, type SceneDef } from './scene-kit'
@@ -23,7 +24,7 @@ const cold: SceneDef = {
       <div style={full({ background: '#000' })}>
         <div data-anim="photo" style={{ position: 'absolute', inset: 0, overflow: 'hidden' }}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={mediaUrl('/samples/nikon-d850-06.jpg')} alt="" style={imgCover} loading="eager" />
+          <img src={mediaUrl(samplePath('alpine'))} alt="" style={imgCover} loading="eager" />
         </div>
         <div
           data-anim="l1"
@@ -187,7 +188,7 @@ const nikon: SceneDef = {
           <div data-anim="photo" style={{ flex: v ? '0 1 auto' : '0 0 44%', width: v ? '82%' : 'auto', maxHeight: v ? '52%' : '72%', display: 'flex', overflow: 'hidden' }}>
             <WatermarkRender
               alt="nikon-z render"
-              job={{ sample: '/samples/nikon-z-8-04.jpg', templateId: 'nikon-z', maxLongEdge: 1600 }}
+              job={{ sample: samplePath('quetzal'), templateId: 'nikon-z', maxLongEdge: 1600 }}
               style={{ maxWidth: '100%', maxHeight: v ? 700 : 640, objectFit: 'contain' }}
             />
           </div>
@@ -229,16 +230,17 @@ const nikon: SceneDef = {
   }
 }
 
-/* ───────────────────────── S4 七款模板快剪 ───────────────────────── */
+/* ───────────────────────── S4 八款模板快剪 ───────────────────────── */
 
 const TEMPLATE_CUTS: Array<{ file: string; template: string; zh: string; en: string }> = [
-  { file: '/samples/fujifilm-x100v-04.jpg', template: 'banner', zh: '横幅', en: 'BANNER' },
-  { file: '/samples/leica-m10-08.jpg', template: 'card-shadow', zh: '装裱卡片', en: 'MOUNTED CARD' },
-  { file: '/samples/fujifilm-x-t5-10.jpg', template: 'card-blur', zh: '雾面卡片', en: 'FROSTED CARD' },
-  { file: '/samples/nikon-z-8-04.jpg', template: 'nikon-z', zh: 'Z 字红标', en: 'Z MARK' },
-  { file: '/samples/nikon-z-8-01.jpg', template: 'corner-minimal', zh: '角标参数', en: 'CORNER DATA' },
-  { file: '/samples/leica-m11-16.jpg', template: 'caption', zh: '图注', en: 'CAPTION' },
-  { file: '/samples/leica-m11-13.jpg', template: 'center-logo', zh: '居中标识', en: 'CENTER MARK' }
+  { file: samplePath('camel'), template: 'banner', zh: '横幅', en: 'BANNER' },
+  { file: samplePath('lakeside'), template: 'card-shadow', zh: '装裱卡片', en: 'MOUNTED CARD' },
+  { file: samplePath('fuji'), template: 'card-blur', zh: '雾面卡片', en: 'FROSTED CARD' },
+  { file: samplePath('quetzal'), template: 'nikon-z', zh: 'Z 字红标', en: 'Z MARK' },
+  { file: samplePath('balloon'), template: 'corner-minimal', zh: '角标参数', en: 'CORNER DATA' },
+  { file: samplePath('lantern'), template: 'banner-night', zh: '夜色横幅', en: 'NIGHT BANNER' },
+  { file: samplePath('portrait'), template: 'caption', zh: '图注', en: 'CAPTION' },
+  { file: samplePath('eclipse'), template: 'center-logo', zh: '居中标识', en: 'CENTER MARK' }
 ]
 
 const templates: SceneDef = {
@@ -249,7 +251,7 @@ const templates: SceneDef = {
     return (
       <div style={full({ background: 'var(--stage)' })}>
         <div data-anim="hud" style={{ position: 'absolute', left: v ? 44 : 72, top: v ? 52 : 60, ...hudStyle(15) }}>
-          七款模板 / 官方排版度量 / 7 TEMPLATES
+          八款模板 / 官方排版度量 / 8 TEMPLATES
         </div>
         <div
           data-anim="framebox"
@@ -401,11 +403,7 @@ const local: SceneDef = {
 
 /* ───────────────────────── S6 批量流水线 ───────────────────────── */
 
-const STRIP_FILES = [
-  'nikon-z-8-01', 'nikon-z-8-04', 'nikon-d850-06', 'leica-m11-16', 'fujifilm-x100v-04',
-  'leica-m10-08', 'nikon-z-6-iii-09', 'nikon-d850-12', 'fujifilm-x-t5-10', 'nikon-z-6-iii-05',
-  'leica-m11-13', 'fujifilm-x100v-13', 'nikon-d780-03', 'nikon-z-8-15'
-]
+const STRIP_FILES = Object.values(sampleIds).slice(0, 14)
 
 const batch: SceneDef = {
   id: 'batch',
@@ -505,7 +503,7 @@ const cinema: SceneDef = {
         <div data-anim="frame" style={{ position: 'relative', width: v ? '92%' : '72%', aspectRatio: '16 / 9', background: '#000', border: '1px solid rgba(255,255,255,0.28)', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <WatermarkRender
             alt="cinema frame"
-            job={{ sample: '/samples/nikon-z-6-iii-05.jpg', templateId: 'corner-minimal', maxLongEdge: 1600 }}
+            job={{ sample: samplePath('concert'), templateId: 'corner-minimal', maxLongEdge: 1600 }}
             style={{ maxWidth: '96%', maxHeight: '94%', objectFit: 'contain' }}
           />
           <div data-anim="rec" style={{ position: 'absolute', left: 22, top: 18, display: 'flex', alignItems: 'center', gap: 10 }}>

@@ -36,10 +36,12 @@ pnpm build:wasm   # 重建 EXIF WASM 产物（需本机 wasm-pack，平时不用
 
 - dev 与生产用**不同产物目录**：`next dev` 写 `.next-dev`，生产写 `.next`——避免运行中的 `next start` 因 chunks 被改写而报 Cannot find module。不要合并两者。
 - Docker 镜像需 `BUILD_STANDALONE=1 pnpm build`（standalone 输出供 Dockerfile COPY）；本地构建保持默认输出，`next start` 才能直接运行。
-- `/samples` `/brands` `/fonts` `/cinema` `/audio` `/assets` 静态资源带 immutable 缓存头；更新这些目录的内容时要换文件名（带版本/哈希），否则用户拿不到新资源。
-- 演示媒体可整体走 Cloudflare R2 CDN（`media.zhiweio.me`）：构建期注入 `NEXT_PUBLIC_MEDIA_BASE` 生效，不设置则用 `public/` 本地兜底；媒体 URL 一律经 `src/core/media-url.ts` 的 `mediaUrl()` 解析，勿写死绝对 CDN 地址。媒体变更后跑 `pnpm sync:media --apply` 同步到桶，详见 [docs/media-cdn.md](docs/media-cdn.md)。
+- `/samples/*.jpg` `/brands` `/fonts` `/cinema` `/audio` `/assets` 静态资源带 immutable 缓存头；更新这些目录的内容时要换文件名（带版本/哈希），否则用户拿不到新资源。
+- 演示媒体可整体走 Cloudflare R2 CDN（`media.zhiweio.me`）：构建期注入 `NEXT_PUBLIC_MEDIA_BASE` 生效，不设置时仅样片 JPG 默认走 CDN，Workers 版另将影音分段请求交给 R2，其余资源由应用自身提供；媒体 URL 一律经 `src/core/media-url.ts` 的 `mediaUrl()` 解析，勿写死绝对 CDN 地址。媒体变更后跑 `pnpm sync:media --apply` 同步到桶，详见 [docs/media-cdn.md](docs/media-cdn.md)。
 - 字体子集由 `scripts/build-fonts.mjs` + `subset_fonts.py` 生成，产物在 `public/fonts/`，许可文本在 `public/fonts/licenses/`。例外：`public/fonts/brands/` 为品牌锁定字形字体（官方字形复刻/fan 复刻，仅学习使用、侵删，来源见该目录 SOURCES.md），不适用 OFL 约束，仅供渲染内部消费（group `brand`/`symbol` 不进 UI 字体选择）。
 
 ## 内置样片
 
-样片库由 `scripts/fetch-samples.mjs` 从 Wikimedia Commons 采集（验证 EXIF + 质量门槛 + 署名合规），成品已入库；如需重建：`node scripts/fetch-samples.mjs --min 45`。样片署名见 [CREDITS.md](CREDITS.md)，新增样片须维持署名合规。
+新克隆无需本地样片。只跟踪 `scripts/samples/picks.json`、`public/samples/manifest.json`、`src/lib/featured-samples.json` 和 [CREDITS.md](CREDITS.md)。样片 JPG 在 `.cache/samples/`，不得提交。保留 `test/fixtures/*.jpg`。
+
+先用 `pnpm samples:fetch --query "night street"` 搜索并人工审片，选定后锁定来源与原图 SHA-256，运行 `pnpm samples:fetch` 重建并验证。前 20 个具名作品决定测试卷及宣传图。依次执行样片专用同步、CDN 回读、站点切换和旧样片清理，详见 [docs/media-cdn.md](docs/media-cdn.md)。样片清单始终由应用以 `no-cache` 分发。

@@ -1,0 +1,35 @@
+/samples/manifest.json
+  Cache-Control: no-cache
+
+/api/og
+  Content-Type: image/png
+
+/_next/static/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/brands/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/fonts/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/cinema/:file.mp4
+  Cache-Control: public, max-age=31536000, immutable
+
+/cinema/:file.m4a
+  Cache-Control: public, max-age=31536000, immutable
+
+/audio/:file.mp3
+  Cache-Control: public, max-age=31536000, immutable
+
+/audio/:file.m4a
+  Cache-Control: public, max-age=31536000, immutable
+
+/cinema/CREDITS.md
+  Cache-Control: no-cache
+
+/audio/CREDITS.md
+  Cache-Control: no-cache
+
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable

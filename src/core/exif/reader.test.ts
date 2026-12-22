@@ -29,6 +29,11 @@ describe('formatShutter', () => {
 })
 
 describe('formatParams', () => {
+  it('prints one unit for a long exposure', () => {
+    expect(formatParams({ exposureTime: 15 })).toBe('15s')
+    expect(formatParams({ exposureTime: 2.5 })).toBe('2.5s')
+  })
+
   it('joins available fields with 35mm equivalent preferred', () => {
     expect(
       formatParams({ focal35: 24, focalLength: 12, fNumber: 1.8, exposureTime: 1 / 250, iso: 100 })

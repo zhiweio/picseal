@@ -1,5 +1,6 @@
 'use client'
 
+import { samplePath } from '@/lib/sample-ids'
 import type { CSSProperties, ReactNode } from 'react'
 import { WatermarkRender } from '../WatermarkRender'
 import { BottomChrome, FeatureRow, Frame, Headline, LandscapeBackdropShell, PhotoSlot, StatusDot, TopChrome } from './parts'
@@ -62,19 +63,19 @@ export function ArcXhsCover() {
       <PhotoSlot>
         <div style={{ width: '88%', display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
           <GlassSlot>
-            <WatermarkRender alt="frame 1" job={{ sample: '/samples/nikon-z-8-04.jpg', templateId: 'nikon-z', maxLongEdge: 800 }} style={{ ...photoFit, maxHeight: '94%' }} />
+            <WatermarkRender alt="frame 1" job={{ sample: samplePath('quetzal'), templateId: 'nikon-z', maxLongEdge: 800 }} style={{ ...photoFit, maxHeight: '94%' }} />
           </GlassSlot>
           <GlassSlot>
-            <WatermarkRender alt="frame 2" job={{ sample: '/samples/leica-m10-08.jpg', templateId: 'card-shadow', maxLongEdge: 800 }} style={{ ...photoFit, maxHeight: '94%' }} />
+            <WatermarkRender alt="frame 2" job={{ sample: samplePath('lakeside'), templateId: 'card-shadow', maxLongEdge: 800 }} style={{ ...photoFit, maxHeight: '94%' }} />
           </GlassSlot>
           <GlassSlot>
-            <WatermarkRender alt="frame 3" job={{ sample: '/samples/fujifilm-x100v-04.jpg', templateId: 'banner', maxLongEdge: 800 }} style={{ ...photoFit, maxHeight: '94%' }} />
+            <WatermarkRender alt="frame 3" job={{ sample: samplePath('camel'), templateId: 'banner', maxLongEdge: 800 }} style={{ ...photoFit, maxHeight: '94%' }} />
           </GlassSlot>
           <GlassSlot>
-            <WatermarkRender alt="frame 4" job={{ sample: '/samples/nikon-z-8-01.jpg', templateId: 'corner-minimal', maxLongEdge: 800 }} style={{ ...photoFit, maxHeight: '94%' }} />
+            <WatermarkRender alt="frame 4" job={{ sample: samplePath('balloon'), templateId: 'corner-minimal', maxLongEdge: 800 }} style={{ ...photoFit, maxHeight: '94%' }} />
           </GlassSlot>
           <GlassSlot>
-            <WatermarkRender alt="frame 5" job={{ sample: '/samples/leica-m11-16.jpg', templateId: 'caption', maxLongEdge: 800 }} style={{ ...photoFit, maxHeight: '94%' }} />
+            <WatermarkRender alt="frame 5" job={{ sample: samplePath('portrait'), templateId: 'caption', maxLongEdge: 800 }} style={{ ...photoFit, maxHeight: '94%' }} />
           </GlassSlot>
           <GlassSlot empty />
         </div>
@@ -129,7 +130,7 @@ export function ArcXhsIntake() {
       <PhotoSlot flex={0.72}>
         <WatermarkRender
           alt="archive frame"
-          job={{ sample: '/samples/fujifilm-x-t5-10.jpg', templateId: 'card-blur', maxLongEdge: 1200 }}
+          job={{ sample: samplePath('fuji'), templateId: 'card-blur', maxLongEdge: 1200 }}
           style={{ ...photoFit, maxHeight: '84%' }}
         />
       </PhotoSlot>
@@ -186,13 +187,13 @@ export function ArcDouyin() {
       <PhotoSlot>
         <div style={{ width: '88%', display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 12 }}>
           <GlassSlot>
-            <WatermarkRender alt="frame 1" job={{ sample: '/samples/nikon-z-8-04.jpg', templateId: 'nikon-z', maxLongEdge: 800 }} style={{ ...photoFit, maxHeight: '94%' }} />
+            <WatermarkRender alt="frame 1" job={{ sample: samplePath('quetzal'), templateId: 'nikon-z', maxLongEdge: 800 }} style={{ ...photoFit, maxHeight: '94%' }} />
           </GlassSlot>
           <GlassSlot>
-            <WatermarkRender alt="frame 2" job={{ sample: '/samples/fujifilm-x100v-04.jpg', templateId: 'banner', maxLongEdge: 800 }} style={{ ...photoFit, maxHeight: '94%' }} />
+            <WatermarkRender alt="frame 2" job={{ sample: samplePath('camel'), templateId: 'banner', maxLongEdge: 800 }} style={{ ...photoFit, maxHeight: '94%' }} />
           </GlassSlot>
           <GlassSlot>
-            <WatermarkRender alt="frame 3" job={{ sample: '/samples/nikon-z-8-01.jpg', templateId: 'corner-minimal', maxLongEdge: 800 }} style={{ ...photoFit, maxHeight: '94%' }} />
+            <WatermarkRender alt="frame 3" job={{ sample: samplePath('balloon'), templateId: 'corner-minimal', maxLongEdge: 800 }} style={{ ...photoFit, maxHeight: '94%' }} />
           </GlassSlot>
           <GlassSlot empty />
         </div>

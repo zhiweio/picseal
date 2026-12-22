@@ -1,5 +1,6 @@
 'use client'
 
+import { samplePath, sampleLabels } from '@/lib/sample-ids'
 import type { CSSProperties, ReactNode } from 'react'
 import { useEffect } from 'react'
 import { FontBook } from '@/core/render/canvas-utils'
@@ -53,7 +54,7 @@ export function GenXhsCover() {
       <PhotoSlot>
         <WatermarkRender
           alt="banner template render"
-          job={{ sample: '/samples/fujifilm-x100v-04.jpg', templateId: 'banner' }}
+          job={{ sample: samplePath('camel'), templateId: 'banner' }}
           style={{ ...photoFit, maxHeight: '88%' }}
         />
       </PhotoSlot>
@@ -102,7 +103,7 @@ export function GenXhsLocal() {
       <PhotoSlot flex={0.9}>
         <WatermarkRender
           alt="corner template render"
-          job={{ sample: '/samples/fujifilm-x-t4-12.jpg', templateId: 'corner-minimal' }}
+          job={{ sample: samplePath('bridge'), templateId: 'corner-minimal' }}
           style={{ ...photoFit, maxHeight: '86%' }}
         />
       </PhotoSlot>
@@ -160,7 +161,7 @@ export function GenXhsBatch() {
       <PhotoSlot flex={0.85}>
         <WatermarkRender
           alt="banner render"
-          job={{ sample: '/samples/leica-m10-08.jpg', templateId: 'banner' }}
+          job={{ sample: samplePath('lakeside'), templateId: 'banner' }}
           style={{ ...photoFit, maxHeight: '86%' }}
         />
       </PhotoSlot>
@@ -178,19 +179,19 @@ export function GenXhsBatch() {
 }
 
 export function GenXhsExif() {
+  const { model, lens, params, taken } = sampleLabels.lakeside
   const fields: Array<[string, string, string]> = [
-    ['$model', '机型', 'NIKON Z 8'],
-    ['$lens', '镜头', 'NIKKOR Z 70-200mm f/2.8'],
-    ['$param', '参数', '70mm / f/2.8 / 1/500s / ISO 64'],
-    ['$datetime', '时间', '2025:05:01 18:42:07'],
-    ['$gps', '定位', '39.9042° N, 116.4074° E']
+    ['$model', '机型', model],
+    ['$lens', '镜头', lens],
+    ['$param', '参数', params],
+    ['$datetime', '时间', taken]
   ]
   return (
     <Frame w={P34.w} h={P34.h} backdrop={{ src: '/promo/tex-filmgrain.jpg', grain: true, tint: 'rgba(8, 18, 31, 0.6)' }}>
       <TopChrome code="NO. PSL-2026-EXIF // METADATA PRESERVED" />
       <div style={{ padding: '46px 4px 0' }}>
         <Headline zh="EXIF，完整保留" en="METADATA IN, METADATA OUT" size={72} />
-        <Sub>机身、镜头、参数、时间、定位——从原片读出，写进导出文件。HEIC 转 JPEG 也不丢，出处跟着照片走。</Sub>
+        <Sub>从原片读取机身、镜头、参数与拍摄时间，写进导出文件。HEIC 转 JPEG 也不丢，出处跟着照片走。</Sub>
       </div>
       <div style={{ padding: '34px 4px 6px' }}>
         <div style={{ border: '1px solid var(--line)' }}>
@@ -216,7 +217,7 @@ export function GenXhsExif() {
       <PhotoSlot flex={0.9}>
         <WatermarkRender
           alt="caption render"
-          job={{ sample: '/samples/leica-m11-16.jpg', templateId: 'caption' }}
+          job={{ sample: samplePath('lakeside'), templateId: 'caption' }}
           style={{ ...photoFit, maxHeight: '86%' }}
         />
       </PhotoSlot>
@@ -237,18 +238,6 @@ export function GenXhsExif() {
 
 const NIKON_ACCENT = 'var(--color-nikon)'
 
-const Z8_META = {
-  brandId: 'nikon',
-  make: 'NIKON CORPORATION',
-  model: 'NIKON Z 8',
-  modelPretty: 'NIKON Z 8',
-  lens: 'NIKKOR Z 70-200mm f/2.8 VR S',
-  focal35: 180,
-  fNumber: 2.8,
-  exposureTime: 1 / 640,
-  iso: 2500
-}
-
 export function NikXhsCover() {
   return (
     <Frame w={P34.w} h={P34.h} accent={NIKON_ACCENT} backdrop={{ src: '/promo/tex-redstage.jpg', grain: true, tint: 'rgba(8, 18, 31, 0.6)' }}>
@@ -267,7 +256,7 @@ export function NikXhsCover() {
       <PhotoSlot>
         <WatermarkRender
           alt="nikon-z template render"
-          job={{ sample: '/samples/nikon-z-8-04.jpg', templateId: 'nikon-z' }}
+          job={{ sample: samplePath('quetzal'), templateId: 'nikon-z' }}
           style={{ ...photoFit, maxHeight: '88%' }}
         />
       </PhotoSlot>
@@ -298,7 +287,7 @@ export function NikXhsGlyph() {
       <PhotoSlot flex={0.72}>
         <WatermarkRender
           alt="nikon-z template render"
-          job={{ sample: '/samples/nikon-z-6-iii-09.jpg', templateId: 'nikon-z' }}
+          job={{ sample: samplePath('skyline'), templateId: 'nikon-z' }}
           style={{ ...photoFit, maxHeight: '84%' }}
         />
       </PhotoSlot>
@@ -400,7 +389,7 @@ export function NikXhsCinema() {
         >
           <WatermarkRender
             alt="cinema frame"
-            job={{ sample: '/samples/nikon-z-6-iii-05.jpg', templateId: 'corner-minimal' }}
+            job={{ sample: samplePath('concert'), templateId: 'corner-minimal' }}
             style={{ ...photoFit, maxHeight: '92%', maxWidth: '92%' }}
           />
           <div style={{ position: 'absolute', left: 18, top: 14, display: 'flex', alignItems: 'center', gap: 8 }}>

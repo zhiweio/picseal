@@ -1,0 +1,38 @@
+{
+  "ids": {
+    "fuji": "sony-ilce-7m3-wp25299-3d6f9c47",
+    "quetzal": "nikon-z-8-wp196867-1b02f9e7",
+    "lakeside": "leica-m10-p-wp25823-1ade5d4e",
+    "coast": "hasselblad-l1d-20c-wp6463-2c7efbae",
+    "camel": "canon-eos-r6-wp44155-bc0590bb",
+    "bridge": "fujifilm-x-t1-wp18351-9a6f5ea3",
+    "portrait": "canon-eos-7d-lp118-73f2f728",
+    "pagoda": "olympus-e-m1-wp191821-e41ea586",
+    "kayak": "ricoh-gr-iii-wp27857-940182a7",
+    "spiral": "panasonic-dmc-g85-wp13073-058759ab",
+    "prague": "pentax-k-1-gfpe4370d80-2b9145aa",
+    "patagonia": "apple-iphone-14-pro-max-wp201381-a243cfd2",
+    "balloon": "nikon-d5200-wp223371-5cb03e64",
+    "alpine": "sony-ilce-6400-wp228626-e3904a88",
+    "lantern": "nikon-z50-2-wp133928-bb4d53e0",
+    "cobalt": "hasselblad-x2d-ii-100c-wp185836-79986654",
+    "eclipse": "canon-eos-r6-wp71646-c8692adb",
+    "fire": "sony-ilce-6400-wp55908-a3055188",
+    "skyline": "nikon-z-6-wp22929-ce99851c",
+    "concert": "nikon-d5100-wp23310-1b133535"
+  },
+  "labels": {
+    "quetzal": {
+      "model": "NIKON Z 8",
+      "lens": "NIKKOR Z 180-600mm f/5.6-6.3 VR",
+      "params": "375mm f/7.1 1/2500s ISO2000",
+      "taken": "2026-03-31 11:48:15"
+    },
+    "lakeside": {
+      "model": "LEICA M10-P",
+      "lens": "Summicron-M 1:2/35 ASPH.",
+      "params": "35mm f/5.6 1/180s ISO250",
+      "taken": "2023-03-30 18:40:10"
+    }
+  }
+}

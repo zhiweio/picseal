@@ -5,7 +5,10 @@
 .codegraph/
 node_modules/
 .next/
-rust/target/
+rust/
+art/
+**/.DS_Store
+*.tsbuildinfo
 .git/
 *.md
 LICENSE
@@ -14,3 +17,13 @@ stats.html
 package-lock.json
 Dockerfile
 docker-compose.yml
+
+.cache/
+public/samples/*.jpg
+.env*
+.next-dev/
+.playwright-mcp/
+promo/out/
+
+out/
+.cloudflare/
