@@ -110,7 +110,7 @@ export function pickRecordingMime(): { mime: string; ext: 'mp4' | 'webm' } {
 const INK = '#f2efe8'
 const MUTED = '#9caabd'
 const NIKON_RED = '#e01f26'
-const STAGE_BLACK = '#07090d'
+const STAGE_BLACK = '#040507'
 /** Ken Burns 最大缩放下的源图长边预算（1920×1.16+ 余量） */
 const DECODE_LONG_EDGE = 2300
 const BITMAP_CACHE = 4
@@ -438,10 +438,12 @@ export class CinemaEngine {
     if (!ctx || !this.bus || !this.timeline || !this.musicBuffer) return
     const { musicStart, musicEnd } = this.timeline
     const start = Math.max(offset, musicStart)
-    const end = Math.min(musicEnd, musicStart + this.musicBuffer.duration)
+    const shouldLoop = musicEnd - musicStart > this.musicBuffer.duration
+    const end = shouldLoop ? musicEnd : Math.min(musicEnd, musicStart + this.musicBuffer.duration)
     if (start >= end) return
     const source = ctx.createBufferSource()
     source.buffer = this.musicBuffer
+    source.loop = shouldLoop
     const gain = ctx.createGain()
     source.connect(gain).connect(this.bus)
     const fade = Math.min(CINEMA_MUSIC_FADE_OUT, (end - musicStart) / 2)
@@ -451,7 +453,9 @@ export class CinemaEngine {
     if (start < musicStart + attack) gain.gain.linearRampToValueAtTime(1, this.t0 + musicStart + attack)
     if (start < end - fade) gain.gain.setValueAtTime(1, this.t0 + end - fade)
     gain.gain.linearRampToValueAtTime(0, this.t0 + end)
-    source.start(when, start - musicStart)
+    const bufferOffset = (start - musicStart) % this.musicBuffer.duration
+    source.start(when, bufferOffset)
+    source.stop(this.t0 + end + 0.05)
     this.musicSource = source
   }
 
@@ -715,41 +719,78 @@ export class CinemaEngine {
 
   paintIdle(): void {
     const { ctx } = this
+    const w = this.canvas.width
+    const h = this.canvas.height
     ctx.globalAlpha = 1
-    ctx.fillStyle = STAGE_BLACK
-    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height)
+    // Luminous darkroom optical projection backdrop so even standby casts subtle silver-warm bounce onto the stage
+    const grad = ctx.createRadialGradient(w * 0.5, h * 0.48, 24, w * 0.5, h * 0.5, Math.max(w, h) * 0.66)
+    grad.addColorStop(0, '#1c242e')
+    grad.addColorStop(0.42, '#10151c')
+    grad.addColorStop(0.78, '#090c11')
+    grad.addColorStop(1, '#050608')
+    ctx.fillStyle = grad
+    ctx.fillRect(0, 0, w, h)
     ctx.save()
-    ctx.translate(this.canvas.width / 2, this.canvas.height / 2)
-    ctx.strokeStyle = '#314152'
+    ctx.translate(w / 2, h / 2)
+    const scale = Math.min(w / CINEMA_WIDTH, h / CINEMA_HEIGHT)
+    ctx.scale(scale, scale)
+
+    // Calibrated optical gate frame & fine corner ticks
+    ctx.strokeStyle = 'rgba(205, 220, 236, 0.16)'
+    ctx.lineWidth = 1.5
+    ctx.strokeRect(-868, -458, 1736, 916)
+    ctx.strokeStyle = 'rgba(217, 173, 125, 0.42)'
     ctx.lineWidth = 2
-    ctx.strokeRect(-882, -468, 1764, 936)
-    for (const r of [294, 318]) {
+    for (const sx of [-1, 1]) {
+      for (const sy of [-1, 1]) {
+        const cx = sx * 868
+        const cy = sy * 458
+        ctx.beginPath()
+        ctx.moveTo(cx, cy - sy * 34)
+        ctx.lineTo(cx, cy)
+        ctx.lineTo(cx - sx * 34, cy)
+        ctx.stroke()
+      }
+    }
+
+    // Concentric projection focus ring & exposure vernier dial
+    ctx.strokeStyle = 'rgba(205, 220, 236, 0.22)'
+    ctx.lineWidth = 1.5
+    for (const r of [286, 314]) {
       ctx.beginPath()
       ctx.arc(0, 0, r, 0, Math.PI * 2)
       ctx.stroke()
     }
     for (let i = 0; i < 120; i++) {
       ctx.rotate(Math.PI / 60)
-      ctx.fillStyle = i % 5 ? '#385166' : '#8395a8'
-      ctx.fillRect(-1, 318, 2, i % 5 ? 10 : 24)
+      ctx.fillStyle = i % 5 ? 'rgba(130, 152, 174, 0.34)' : 'rgba(220, 232, 244, 0.72)'
+      ctx.fillRect(-1, 314, 2, i % 5 ? 9 : 22)
     }
-    ctx.fillStyle = '#8797a6'
-    for (const x of [-696, 696]) {
-      ctx.fillRect(x - 49, -1, 98, 2)
-      ctx.fillRect(x - 1, -49, 2, 98)
+
+    // Precision horizontal alignment reticles
+    ctx.fillStyle = 'rgba(200, 214, 228, 0.48)'
+    for (const x of [-672, 672]) {
+      ctx.fillRect(x - 46, -1, 92, 2)
+      ctx.fillRect(x - 1, -46, 2, 92)
     }
+
+    // Center typography & Nikon red optical index bar (generous breathing room inside vernier dial)
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    ctx.fillStyle = INK
+    ctx.fillStyle = '#f6f2ea'
     ctx.letterSpacing = '18px'
-    ctx.font = '600 83px MiSans, sans-serif'
-    ctx.fillText('PICSEAL', 8, -32)
-    ctx.letterSpacing = '7px'
-    ctx.font = '400 25px MiSans, sans-serif'
-    ctx.fillStyle = MUTED
-    ctx.fillText('PROJECTION ROOM', 3, 64)
+    ctx.font = '600 82px MiSans, sans-serif'
+    ctx.fillText('PICSEAL', 9, -28)
+    ctx.letterSpacing = '6px'
+    ctx.font = '400 18px MiSans, sans-serif'
+    ctx.fillStyle = '#a8b7c8'
+    ctx.fillText('SCREENING HALL 01', 3, 56)
     ctx.fillStyle = NIKON_RED
-    ctx.fillRect(-43, 127, 86, 5)
+    ctx.fillRect(-44, 114, 88, 4)
+    ctx.letterSpacing = '5px'
+    ctx.font = '400 16px MiSans, sans-serif'
+    ctx.fillStyle = 'rgba(168, 183, 200, 0.55)'
+    ctx.fillText('1920 × 1080  /  30 FPS', 2, 388)
     ctx.restore()
   }
 

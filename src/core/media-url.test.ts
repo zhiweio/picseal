@@ -14,15 +14,16 @@ describe('mediaUrl', () => {
     expect(mediaUrl('/samples/manifest.json?v=2')).toBe('/samples/manifest.json?v=2')
     expect(mediaUrl('/samples/sub/test.jpg')).toBe('/samples/sub/test.jpg')
     expect(mediaUrl('/fonts/example.woff2')).toBe('/fonts/example.woff2')
-    expect(mediaUrl('/audio/bgm.mp3')).toBe('/audio/bgm.mp3')
+    expect(mediaUrl('/audio/picseal-landing-v3.mp3')).toBe('/audio/picseal-landing-v3.mp3')
   })
 
   it('uses range-capable R2 for Workers audio and video while serving credits and local fonts', async () => {
     vi.stubEnv('BUILD_CLOUDFLARE', '1')
     vi.stubEnv('NEXT_PUBLIC_MEDIA_BASE', '')
     const { mediaUrl } = await import('./media-url')
+    const cdn = 'https://media.zhiweio.me'
     expect(mediaUrl('/cinema/intro.mp4')).toBe('https://media.zhiweio.me/cinema/intro.mp4')
-    expect(mediaUrl('/audio/bgm.mp3')).toBe('https://media.zhiweio.me/audio/bgm.mp3')
+    expect(mediaUrl('/audio/picseal-cinema-v3.mp3')).toBe(cdn + '/audio/picseal-cinema-v3.mp3')
     expect(mediaUrl('/fonts/brands/sony-sst.woff')).toBe('/fonts/brands/sony-sst.woff')
     expect(mediaUrl('/cinema/CREDITS.md')).toBe('/cinema/CREDITS.md')
   })

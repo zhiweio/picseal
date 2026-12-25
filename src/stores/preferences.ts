@@ -5,10 +5,12 @@ import { persist } from 'zustand/middleware'
 import { z } from 'zod'
 
 export type ResizeKernel = 'halving' | 'pica'
+export type CinemaScoreChoice = 'welcome' | 'original' | 'custom'
 
 export const DEFAULT_PREFS = {
   musicPref: true,
   cinemaMedia: { intro: true, music: true },
+  cinemaScore: 'welcome' as CinemaScoreChoice,
   resizeKernel: 'pica'
 } as const
 
@@ -17,15 +19,22 @@ export const PREFS_STORAGE_KEY = 'picseal-prefs'
 
 const LEGACY_KEYS = ['picseal-music', 'picseal-cinema-media', 'picseal-resize-kernel'] as const
 
+type LegacySnapshot = Partial<
+  Pick<PreferencesState, 'musicPref' | 'cinemaMedia' | 'resizeKernel'>
+>
+
 export interface PreferencesState {
   /** 首页背景音乐自动起播偏好（原 picseal-music：'on' | 'off'） */
   musicPref: boolean
   /** 放映室片头/配乐启用开关（原 picseal-cinema-media） */
   cinemaMedia: { intro: boolean; music: boolean }
+  /** 放映室配乐曲目：默认优先 Welcome Home，可切原创配乐或自备音源 */
+  cinemaScore: CinemaScoreChoice
   /** 预览/导出重采样内核（原 picseal-resize-kernel） */
   resizeKernel: ResizeKernel
   setMusicPref: (on: boolean) => void
   toggleCinemaMedia: (key: 'intro' | 'music') => void
+  setCinemaScore: (choice: CinemaScoreChoice) => void
   setResizeKernel: (kernel: ResizeKernel) => void
 }
 
@@ -34,6 +43,7 @@ const persistedPrefsSchema = z.object({
   cinemaMedia: z
     .object({ intro: z.boolean().default(true), music: z.boolean().default(true) })
     .optional(),
+  cinemaScore: z.enum(['welcome', 'original', 'custom']).optional(),
   resizeKernel: z.enum(['halving', 'pica']).optional()
 })
 
@@ -43,13 +53,13 @@ const persistedPrefsSchema = z.object({
  */
 export function readLegacyPrefs(
   getItem: (key: string) => string | null
-): Partial<Omit<PreferencesState, 'setMusicPref' | 'toggleCinemaMedia' | 'setResizeKernel'>> | null {
+): LegacySnapshot | null {
   const music = getItem('picseal-music')
   const cinema = getItem('picseal-cinema-media')
   const kernel = getItem('picseal-resize-kernel')
   if (music == null && cinema == null && kernel == null) return null
 
-  const snapshot: Partial<Omit<PreferencesState, 'setMusicPref' | 'toggleCinemaMedia' | 'setResizeKernel'>> = {}
+  const snapshot: LegacySnapshot = {}
   if (music === 'on') snapshot.musicPref = true
   if (music === 'off') snapshot.musicPref = false
   if (cinema) {
@@ -97,6 +107,7 @@ export const usePreferences = create<PreferencesState>()(
     (set) => ({
       musicPref: DEFAULT_PREFS.musicPref,
       cinemaMedia: { ...DEFAULT_PREFS.cinemaMedia },
+      cinemaScore: DEFAULT_PREFS.cinemaScore,
       resizeKernel: DEFAULT_PREFS.resizeKernel,
 
       setMusicPref: (on) => set({ musicPref: on }),
@@ -106,6 +117,8 @@ export const usePreferences = create<PreferencesState>()(
           cinemaMedia: { ...state.cinemaMedia, [key]: !state.cinemaMedia[key] }
         })),
 
+      setCinemaScore: (choice) => set({ cinemaScore: choice }),
+
       setResizeKernel: (kernel) => set({ resizeKernel: kernel })
     }),
     {
@@ -114,6 +127,7 @@ export const usePreferences = create<PreferencesState>()(
       partialize: (state) => ({
         musicPref: state.musicPref,
         cinemaMedia: state.cinemaMedia,
+        cinemaScore: state.cinemaScore,
         resizeKernel: state.resizeKernel
       }),
       migrate: (persisted) => persisted,
@@ -123,6 +137,7 @@ export const usePreferences = create<PreferencesState>()(
         const next = { ...current }
         if (parsed.data.musicPref !== undefined) next.musicPref = parsed.data.musicPref
         if (parsed.data.cinemaMedia !== undefined) next.cinemaMedia = parsed.data.cinemaMedia
+        if (parsed.data.cinemaScore !== undefined) next.cinemaScore = parsed.data.cinemaScore
         if (parsed.data.resizeKernel !== undefined) next.resizeKernel = parsed.data.resizeKernel
         return next
       }

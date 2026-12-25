@@ -31,12 +31,13 @@
     "footerDeploy": "Self-host",
     "skipIntro": "Skip",
     "bgm": {
-      "sourceDefault": "BGM / Komiku (CC0)",
+      "sourceDefault": "BGM / PICSEAL Glass Archive",
       "sourceUser": "BGM / Custom track",
       "buttonHint": "Change BGM: local file or https URL, kept in this browser only",
       "title": "Change BGM",
       "titleEn": "BGM SOURCE",
-      "localPick": "Choose a local audio file"
+      "localPick": "Choose a local audio file",
+      "resetDefault": "Restore built-in BGM"
     },
     "archive": {
       "entry": "My Archive",
@@ -333,8 +334,12 @@
       "labelEn": "MEDIA",
       "introReady": "Opening clip / Walter Mitty (local)",
       "introMissing": "Opening clip missing / will skip",
-      "musicMain": "Score / PICSEAL Darkroom Score V2 (local)",
-      "musicFallback": "Score / PICSEAL Darkroom Score V2 (local)",
+      "musicMain": "Radical Face — Welcome Home",
+      "musicOriginal": "PICSEAL — Silver Horizon (Original)",
+      "musicFallback": "PICSEAL — Silver Horizon (Fallback)",
+      "scoreTrack": "TRACK",
+      "scoreWelcome": "Welcome Home — Radical Face",
+      "scoreOriginal": "PICSEAL Silver Horizon",
       "loadIntro": "Load opening clip",
       "loadMusic": "Load score",
       "localIntroPick": "Choose a local video file",
@@ -394,7 +399,26 @@
     "mute": "Mute monitor",
     "seek": "Projection timeline",
     "failed": "Playback failed. Check the opening clip or disable it and retry.",
-    "zoom": "Scroll to inspect screen",
+    "zoom": "Scroll to focus screen",
+    "seats": {
+      "hallPlan": "Seats",
+      "enterPov": "Enter seat",
+      "recenter": "Recenter",
+      "lightsDim": "Dim house lights",
+      "lightsUp": "Raise house lights",
+      "standard": "Standard",
+      "prime": "Prime sweet spot",
+      "yours": "Your seat",
+      "dragHint": "Drag or double-click to enter",
+      "lookHint": "Drag to look around / Scroll to focus screen",
+      "seatAria": "Row {row} Seat {seat}",
+      "zone": {
+        "prime": "Prime viewing zone",
+        "front": "Front immersive view",
+        "rear": "Rear panoramic view",
+        "wing": "Side light-corridor view"
+      }
+    },
     "phase": {
       "standby": "Standby",
       "calibrating": "Calibrating",

@@ -27,7 +27,7 @@ import { Tooltip } from '@/components/ui/Tooltip'
 import type { ArchiveWallScene, WallProof } from '@/three/wall/scene'
 import { SurfaceTransition } from '@/three/wall/surface-transition'
 import { DocumentDecryption } from '@/three/wall/document-decryption'
-import { BeatEngine, loadUserTrack, saveUserTrack } from '@/three/audio/beat'
+import { BeatEngine, clearUserTrack, loadUserTrack, saveUserTrack } from '@/three/audio/beat'
 import { RemoteMediaDialog } from '@/components/ui/RemoteMediaDialog'
 import { usePreferences } from '@/stores/preferences'
 import { readPhotoMeta, formatShutter, formatDate, formatParams } from '@/core/exif/reader'
@@ -156,6 +156,15 @@ export function HeroWall() {
   /* ── 档案馆恢复：IndexedDB 缩略图（与样片清单并行；已入馆则晚到后重建墙面） ── */
   useEffect(() => {
     void usePortfolio.getState().hydrate()
+    let cancelled = false
+    void loadUserTrack()
+      .then((track) => {
+        if (!cancelled && track) setHasUserTrack(true)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   const openArchive = useCallback(() => setArchiveOpen(true), [])
@@ -468,6 +477,12 @@ export function HeroWall() {
       await engineRef.current.setTrack(blob)
       if (!engineRef.current.playing) await startMusic()
     } else await startMusic()
+  }
+
+  const resetDefaultTrack = async (): Promise<void> => {
+    await clearUserTrack().catch(() => undefined)
+    setHasUserTrack(false)
+    await engineRef.current?.resetTrack()
   }
 
   const selectedItem = selected !== null ? wallItems[selected] : undefined
@@ -840,6 +855,14 @@ export function HeroWall() {
           label: t('landing.bgm.localPick'),
           onPick: (file) => applyUserTrack(file)
         }}
+        resetDefault={
+          hasUserTrack
+            ? {
+                label: t('landing.bgm.resetDefault'),
+                onReset: resetDefaultTrack
+              }
+            : undefined
+        }
       />
     </div>
   )

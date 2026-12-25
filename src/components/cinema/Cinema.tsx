@@ -41,7 +41,7 @@ import {
 } from '@/lib/cinema-assets'
 import { usePhotos, type PhotoItem } from '@/stores/photos'
 import { useSettings } from '@/stores/settings'
-import { usePreferences } from '@/stores/preferences'
+import { usePreferences, type CinemaScoreChoice } from '@/stores/preferences'
 import { BUILTIN_TEMPLATES } from '@/core/templates/builtin'
 import { useMiniPreviews } from '@/hooks/usePreview'
 import { getRenderPool } from '@/workers/pool'
@@ -119,6 +119,8 @@ export function Cinema() {
   const chooseTemplate = useSettings((s) => s.useTemplate)
   const mediaToggles = usePreferences((s) => s.cinemaMedia)
   const toggleMedia = usePreferences((s) => s.toggleCinemaMedia)
+  const cinemaScore = usePreferences((s) => s.cinemaScore)
+  const setCinemaScore = usePreferences((s) => s.setCinemaScore)
   const [phase, setPhase] = useState<Phase>('idle')
   const [result, setResult] = useState<Recording | null>(null)
   const [media, setMedia] = useState<ResolvedCinemaMedia | null>(null)
@@ -173,9 +175,10 @@ export function Cinema() {
     setPhase('idle')
   }, [])
 
-  const loadMedia = useCallback(async () => {
+  const loadMedia = useCallback(async (choice?: CinemaScoreChoice) => {
     const engine = engineRef.current
-    const next = await resolveCinemaMedia()
+    const preferred = choice ?? usePreferences.getState().cinemaScore
+    const next = await resolveCinemaMedia(preferred)
     if (!engine || engine !== engineRef.current) {
       releaseMedia(next)
       return
@@ -290,7 +293,7 @@ export function Cinema() {
       try {
         if (signal.aborted) return
         const ctx = canvas.getContext('2d')!
-        ctx.fillStyle = '#07090d'
+        ctx.fillStyle = '#040507'
         ctx.fillRect(0, 0, canvas.width, canvas.height)
         const scale = Math.min(canvas.width / bmp.width, canvas.height / bmp.height)
         const w = bmp.width * scale,
@@ -409,8 +412,17 @@ export function Cinema() {
   }
   const importMediaStrict = async (key: string, blob: Blob) => {
     await saveUserMedia(key, blob)
-    await loadMedia()
+    if (key === CINEMA_MEDIA_KEYS.music) {
+      setCinemaScore('custom')
+      await loadMedia('custom')
+    } else {
+      await loadMedia()
+    }
     setNotice('media.loaded')
+  }
+  const chooseScore = async (choice: CinemaScoreChoice) => {
+    setCinemaScore(choice)
+    await loadMedia(choice)
   }
   const builtin = BUILTIN_TEMPLATES.some((b) => b.id === templateId)
   const count = String(activeItems.length).padStart(2, '0')
@@ -459,7 +471,7 @@ export function Cinema() {
       )}
 
       <main data-theater={theater} className="projection-room min-h-0 flex-1">
-        <section aria-label={t('title')} className="relative min-h-0 min-w-0 bg-[#07111f]">
+        <section aria-label={t('title')} className="relative min-h-0 min-w-0 bg-[#050506]">
           <CinemaStage
             player={player}
             stripThumbs={stripThumbs}
@@ -733,43 +745,67 @@ export function Cinema() {
                       ? source
                         ? t('media.introName')
                         : t('media.introMissing')
-                      : media?.musicFallback
-                        ? 'Komiku / CC0'
+                      : media?.activeScore === 'original'
+                        ? t(media.musicFallback ? 'media.musicFallback' : 'media.musicOriginal')
                         : t('media.musicMain')
+                  const rawScoreOptions: Array<{ value: CinemaScoreChoice; label: string }> = [
+                    ...(media?.hasWelcomeHome !== false
+                      ? [{ value: 'welcome' as const, label: t('media.scoreWelcome') }]
+                      : []),
+                    { value: 'original' as const, label: t('media.scoreOriginal') },
+                    ...(media?.hasCustomMusic
+                      ? [{ value: 'custom' as const, label: t('media.local') }]
+                      : [])
+                  ]
+                  const scoreOptions = rawScoreOptions.map((item, idx) => ({
+                    value: item.value,
+                    label: String(idx + 1).padStart(2, '0') + '  /  ' + item.label
+                  }))
                   return (
-                    <div
-                      key={slot}
-                      className="flex min-h-[60px] items-center gap-3 border-b border-line py-2.5"
-                    >
-                      {intro ? (
-                        <Clapperboard size={16} strokeWidth={1.5} />
-                      ) : (
-                        <Music4 size={16} strokeWidth={1.5} />
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <div className="text-[12px]">{t('media.' + slot)}</div>
-                        <p
-                          className="mt-1 truncate text-[10px] tracking-wide text-muted"
-                          title={subtitle}
+                    <div key={slot} className="border-b border-line py-2.5">
+                      <div className="flex min-h-[44px] items-center gap-3">
+                        {intro ? (
+                          <Clapperboard size={16} strokeWidth={1.5} />
+                        ) : (
+                          <Music4 size={16} strokeWidth={1.5} />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[12px]">{t('media.' + slot)}</div>
+                          <p
+                            className="mt-1 truncate text-[10px] tracking-wide text-muted"
+                            title={subtitle}
+                          >
+                            {subtitle}
+                          </p>
+                        </div>
+                        <button
+                          className="grid size-7 place-items-center text-muted hover:text-ink"
+                          title={title}
+                          aria-label={title}
+                          disabled={busy}
+                          onClick={() => setMediaSlot(slot)}
                         >
-                          {subtitle}
-                        </p>
+                          <Upload size={14} />
+                        </button>
+                        <TermSwitch
+                          aria-label={t('media.' + slot)}
+                          checked={mediaToggles[slot] && !!source}
+                          onCheckedChange={() => toggleMedia(slot)}
+                          disabled={!source || busy}
+                        />
                       </div>
-                      <button
-                        className="grid size-7 place-items-center text-muted hover:text-ink"
-                        title={title}
-                        aria-label={title}
-                        disabled={busy}
-                        onClick={() => setMediaSlot(slot)}
-                      >
-                        <Upload size={14} />
-                      </button>
-                      <TermSwitch
-                        aria-label={t('media.' + slot)}
-                        checked={mediaToggles[slot] && !!source}
-                        onCheckedChange={() => toggleMedia(slot)}
-                        disabled={!source || busy}
-                      />
+                      {!intro && scoreOptions.length > 1 && (
+                        <div className="mt-2 pl-7">
+                          <TermSelect
+                            className="h-8 w-full text-[11px]"
+                            value={media?.activeScore ?? cinemaScore}
+                            label={t('media.scoreTrack')}
+                            disabled={busy || !mediaToggles.music}
+                            onChange={(v) => void chooseScore(v as CinemaScoreChoice)}
+                            options={scoreOptions}
+                          />
+                        </div>
+                      )}
                     </div>
                   )
                 })}

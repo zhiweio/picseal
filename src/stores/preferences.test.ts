@@ -151,17 +151,20 @@ describe('usePreferences（zustand persist 水合 + merge 容错）', () => {
 
   it('动作更新写回信封（version 1）', async () => {
     const storage = installStorage()
-    const { usePreferences } = await importStore()
+    const { usePreferences, DEFAULT_PREFS } = await importStore()
 
+    expect(usePreferences.getState().cinemaScore).toBe(DEFAULT_PREFS.cinemaScore)
     usePreferences.getState().toggleCinemaMedia('intro')
+    usePreferences.getState().setCinemaScore('original')
     usePreferences.getState().setResizeKernel('halving')
 
     const envelope = JSON.parse(storage.getItem(PREFS_STORAGE_KEY)!) as {
-      state: { cinemaMedia: { intro: boolean }; resizeKernel: string }
+      state: { cinemaMedia: { intro: boolean }; cinemaScore: string; resizeKernel: string }
       version: number
     }
     expect(envelope.version).toBe(1)
     expect(envelope.state.cinemaMedia.intro).toBe(false)
+    expect(envelope.state.cinemaScore).toBe('original')
     expect(envelope.state.resizeKernel).toBe('halving')
   })
 })

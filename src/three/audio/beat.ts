@@ -47,6 +47,8 @@ export function isOnset(
   return { onset: false, strength: 0 }
 }
 
+export const DEFAULT_LANDING_BGM = mediaUrl('/audio/picseal-landing-v3.mp3')
+
 export class BeatEngine {
   private ctx: AudioContext | null = null
   private analyser: AnalyserNode | null = null
@@ -80,7 +82,7 @@ export class BeatEngine {
     this.audio = new Audio()
     this.audio.loop = true
     this.audio.crossOrigin = 'anonymous'
-    this.audio.src = this.opts.defaultSrc ?? mediaUrl('/audio/picseal-score-v2.mp3')
+    this.audio.src = this.opts.defaultSrc ?? DEFAULT_LANDING_BGM
     this.source = this.ctx.createMediaElementSource(this.audio)
     this.analyser = this.ctx.createAnalyser()
     this.analyser.fftSize = 1024
@@ -122,11 +124,23 @@ export class BeatEngine {
   /** 载入用户自备音源（Blob 持久化由调用方经 IndexedDB 处理） */
   setTrack(blob: Blob): Promise<void> {
     this.ensureGraph()
+    const wasPlaying = this.playing
     const url = URL.createObjectURL(blob)
     const previous = this.audio!.src
     this.audio!.src = url
     if (previous.startsWith('blob:')) URL.revokeObjectURL(previous)
-    if (this.playing) return this.audio!.play().then(() => undefined)
+    if (wasPlaying) return this.audio!.play().then(() => undefined)
+    return Promise.resolve()
+  }
+
+  /** 切回默认内置配乐并释放临时 blob URL */
+  resetTrack(): Promise<void> {
+    if (!this.audio) return Promise.resolve()
+    const wasPlaying = this.playing
+    const previous = this.audio.src
+    this.audio.src = this.opts.defaultSrc ?? DEFAULT_LANDING_BGM
+    if (previous.startsWith('blob:')) URL.revokeObjectURL(previous)
+    if (wasPlaying) return this.audio.play().then(() => undefined)
     return Promise.resolve()
   }
 

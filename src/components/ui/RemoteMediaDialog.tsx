@@ -2,13 +2,13 @@
 
 import { useRef, useState, type FormEvent } from 'react'
 import { useTranslations } from 'next-intl'
-import { HardDrive, Link2, X } from 'lucide-react'
+import { HardDrive, Link2, RotateCcw, X } from 'lucide-react'
 import { RemoteMediaError, fetchRemoteMedia, type RemoteMediaKind } from '@/lib/remote-media'
 import { StatusDot, TermButton } from '@/components/ui/primitives'
 
 /**
  * 网络素材导入弹窗：https 直链校验 + 受控下载，错误内联回显（红状态灯 + 原因）。
- * landing 传 localFile 渲染「本地文件」段（合并弹窗）；cinema 只用链接段。
+ * landing 传 localFile 渲染「本地文件」段（合并弹窗）；支持恢复内置默认音源。
  * 调用方以 key={open ? 'open' : 'closed'} 重挂载重置内部状态（与 PhotoPicker 一致）。
  */
 export function RemoteMediaDialog({
@@ -18,7 +18,8 @@ export function RemoteMediaDialog({
   titleEn,
   onClose,
   onImported,
-  localFile
+  localFile,
+  resetDefault
 }: {
   open: boolean
   kind: RemoteMediaKind
@@ -31,6 +32,10 @@ export function RemoteMediaDialog({
     accept: string
     label: string
     onPick: (file: File) => Promise<void> | void
+  }
+  resetDefault?: {
+    label: string
+    onReset: () => Promise<void> | void
   }
 }) {
   const t = useTranslations('mediaUrl')
@@ -97,6 +102,17 @@ export function RemoteMediaDialog({
     setError(null)
     try {
       await localFile.onPick(file)
+      onClose()
+    } catch (err) {
+      setError(describe(err))
+    }
+  }
+
+  const runReset = async (): Promise<void> => {
+    if (!resetDefault || busy) return
+    setError(null)
+    try {
+      await resetDefault.onReset()
       onClose()
     } catch (err) {
       setError(describe(err))
@@ -185,10 +201,17 @@ export function RemoteMediaDialog({
             </section>
           </div>
 
-          <footer className="flex items-center justify-between border-t border-line px-5 py-3">
-            <span className="hud-label">
-              {kind === 'audio' ? 'AUDIO' : 'VIDEO'} ≤ {limitLabel}
-            </span>
+          <footer className="flex items-center justify-between gap-2 border-t border-line px-5 py-3">
+            {resetDefault ? (
+              <TermButton variant="ghost" onClick={() => void runReset()} disabled={busy}>
+                <RotateCcw size={12} />
+                {resetDefault.label}
+              </TermButton>
+            ) : (
+              <span className="hud-label">
+                {kind === 'audio' ? 'AUDIO' : 'VIDEO'} ≤ {limitLabel}
+              </span>
+            )}
             <div className="flex gap-2">
               <TermButton variant="ghost" onClick={handleClose} disabled={busy}>
                 {t('cancel')}

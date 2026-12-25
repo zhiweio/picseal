@@ -31,12 +31,13 @@
     "footerDeploy": "自托管",
     "skipIntro": "跳过",
     "bgm": {
-      "sourceDefault": "BGM / Komiku (CC0)",
+      "sourceDefault": "BGM / PICSEAL 琥珀光廊（原创）",
       "sourceUser": "BGM / 自备音源",
       "buttonHint": "更换背景音乐：本地文件或 https 直链，仅存本机浏览器",
       "title": "更换背景音乐",
       "titleEn": "BGM SOURCE",
-      "localPick": "选择本地音频文件"
+      "localPick": "选择本地音频文件",
+      "resetDefault": "恢复内置配乐"
     },
     "archive": {
       "entry": "个人档案馆",
@@ -333,8 +334,12 @@
       "labelEn": "MEDIA",
       "introReady": "开场片段 / 白日梦想家（本地）",
       "introMissing": "开场片段未就绪 / 将跳过",
-      "musicMain": "配乐 / PICSEAL 暗房原声 V2（本地）",
-      "musicFallback": "配乐 / PICSEAL 暗房原声 V2（本地）",
+      "musicMain": "Radical Face — Welcome Home",
+      "musicOriginal": "PICSEAL — 银盐地平线（原创）",
+      "musicFallback": "PICSEAL — 银盐地平线（本地回退）",
+      "scoreTrack": "曲目",
+      "scoreWelcome": "Welcome Home — Radical Face",
+      "scoreOriginal": "PICSEAL 银盐地平线（原创）",
       "loadIntro": "载入开场视频",
       "loadMusic": "载入配乐",
       "localIntroPick": "选择本地视频文件",
@@ -394,7 +399,26 @@
     "mute": "静音监听",
     "seek": "放映进度",
     "failed": "放映启动失败，请检查开场视频或停用片头后重试",
-    "zoom": "滚轮检视银幕",
+    "zoom": "滚轮聚焦银幕",
+    "seats": {
+      "hallPlan": "选座俯瞰",
+      "enterPov": "入座观影",
+      "recenter": "回正视角",
+      "lightsDim": "压暗场灯",
+      "lightsUp": "亮起场灯",
+      "standard": "常规席位",
+      "prime": "黄金席位",
+      "yours": "当前席位",
+      "dragHint": "拖拽或双击入座",
+      "lookHint": "拖拽环顾影厅 / 滚轮聚焦银幕",
+      "seatAria": "第 {row} 排 {seat} 号席位",
+      "zone": {
+        "prime": "黄金观影视角",
+        "front": "前排巨幕仰视",
+        "rear": "后排全景纵览",
+        "wing": "侧翼光廊视角"
+      }
+    },
     "phase": {
       "standby": "待机",
       "calibrating": "校准",

@@ -1,14 +1,33 @@
 'use client'
 
-import { useEffect, useRef, useSyncExternalStore } from 'react'
-import { Maximize, Minimize, Volume2, VolumeX, Square, Play } from 'lucide-react'
-import { useTranslations, useLocale } from 'next-intl'
-import { CornerBrackets } from '@/components/ui/primitives'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  Crosshair,
+  Eye,
+  Grid2X2,
+  LampFloor,
+  Maximize,
+  Minimize,
+  Play,
+  Square,
+  Volume2,
+  VolumeX
+} from 'lucide-react'
+import { useLocale, useTranslations } from 'next-intl'
+import clsx from 'clsx'
 import { formatTimecode, type CinemaTimeline } from '@/core/cinema/timeline'
 import type { PhotoItem } from '@/stores/photos'
 import { formatParams } from '@/core/exif/reader'
-import type { CinemaScene } from '@/three/cinema/scene'
+import type {
+  CinemaScene,
+  CinemaSceneState,
+  CinemaViewMode,
+  PlanOverlayLayout,
+  SeatCoord
+} from '@/three/cinema/scene'
+import { DEFAULT_SEAT, ROW_LABELS } from '@/three/cinema/hall'
 import type { CinemaEngine } from '@/lib/cinema-engine'
+import { HallPlanOverlay, MiniSeatNavigator } from './SeatMapOverlay'
 
 const idle = () => null
 const noPlayer = () => () => {}
@@ -65,6 +84,16 @@ export function CinemaStage({
   const seekFrame = useRef(onStripClick)
   seekFrame.current = onStripClick
 
+  const [sceneState, setSceneState] = useState<CinemaSceneState>({
+    mode: 'pov',
+    seat: DEFAULT_SEAT,
+    gazeOffCenter: false,
+    zoomed: false,
+    houseDimmed: false
+  })
+  const [planLayout, setPlanLayout] = useState<PlanOverlayLayout | null>(null)
+  const [hasInteracted, setHasInteracted] = useState(false)
+
   useEffect(() => {
     if (!webglFailed || !screenCanvas || !fallback.current) return
     fallback.current.appendChild(screenCanvas)
@@ -87,7 +116,16 @@ export function CinemaStage({
         theme: theme(),
         quality: window.innerWidth < 900 || window.devicePixelRatio > 2.4 ? 'performance' : 'high',
         reducedMotion,
-        onStripClick: (i) => seekFrame.current(i)
+        onStripClick: (i) => seekFrame.current(i),
+        onStateChange: (next) => {
+          if (!cancelled) setSceneState(next)
+        },
+        onPlanLayout: (next) => {
+          if (!cancelled) setPlanLayout(next)
+        },
+        onFirstInteract: () => {
+          if (!cancelled) setHasInteracted(true)
+        }
       })
       if (!scene.usable) {
         onSceneReady(null)
@@ -119,6 +157,88 @@ export function CinemaStage({
     return () => window.clearTimeout(timer)
   }, [stripThumbs])
 
+  // Keyboard ergonomics for hall navigation (M = plan/POV, L = house lights, R = recenter, arrows = glide seats)
+  useEffect(() => {
+    if (webglFailed) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+      const target = e.target as HTMLElement | null
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return
+      }
+      if (document.querySelector('dialog[open],[role=listbox]')) return
+      const scene = sceneRef.current
+      if (!scene) return
+
+      const key = e.key.toLowerCase()
+      if (key === 'm') {
+        e.preventDefault()
+        scene.setViewMode(scene.getViewMode() === 'plan' ? 'pov' : 'plan')
+        setHasInteracted(true)
+      } else if (key === 'l' && scene.getViewMode() === 'pov') {
+        e.preventDefault()
+        scene.setHouseDimmed(!sceneState.houseDimmed)
+      } else if (key === 'r' && scene.getViewMode() === 'pov') {
+        e.preventDefault()
+        scene.resetLook()
+      } else if (
+        e.key === 'ArrowUp' ||
+        e.key === 'ArrowDown' ||
+        e.key === 'ArrowLeft' ||
+        e.key === 'ArrowRight'
+      ) {
+        if (target && target.closest('button')) return
+        e.preventDefault()
+        const cur = scene.getSeat()
+        const next: SeatCoord = {
+          row: cur.row + (e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0),
+          col: cur.col + (e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0)
+        }
+        scene.setSeat(next)
+        setHasInteracted(true)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [webglFailed, sceneState.houseDimmed])
+
+  const handleToggleMode = useCallback(() => {
+    const scene = sceneRef.current
+    if (!scene) return
+    const next: CinemaViewMode = scene.getViewMode() === 'plan' ? 'pov' : 'plan'
+    scene.setViewMode(next)
+    setHasInteracted(true)
+  }, [])
+
+  const handleSelectSeat = useCallback((next: SeatCoord) => {
+    sceneRef.current?.setSeat(next)
+    setHasInteracted(true)
+  }, [])
+
+  const handleHoverSeat = useCallback((next: SeatCoord | null) => {
+    sceneRef.current?.setHoveredSeat(next)
+  }, [])
+
+  const handleEnterSeat = useCallback((next: SeatCoord) => {
+    const scene = sceneRef.current
+    if (!scene) return
+    scene.setSeat(next, true)
+    scene.setViewMode('pov')
+    setHasInteracted(true)
+  }, [])
+
+  const handleToggleHouseLights = useCallback(() => {
+    const scene = sceneRef.current
+    if (!scene) return
+    scene.setHouseDimmed(!sceneState.houseDimmed)
+  }, [sceneState.houseDimmed])
+
   const frames = photos.length
   const index = status?.photoIndex ?? (finished ? -1 : posterIndex)
   const ordinal =
@@ -132,8 +252,11 @@ export function CinemaStage({
     ? 1
     : status && status.duration > 0
       ? Math.min(1, status.t / status.duration)
-      : 0
-  const seekable = !!status && !status.recording
+      : frames > 1
+        ? posterIndex / (frames - 1)
+        : 0
+  const seekablePlayback = !!status && !status.recording
+  const seekableStandby = !status && !preparing && frames > 1
   const phase = preparing
     ? 'calibrating'
     : status?.recording
@@ -151,58 +274,170 @@ export function CinemaStage({
           active: seg.kind === 'photo' ? seg.index === index : seg.kind === status?.segmentKind,
           section: seg.kind !== 'photo'
         }))
-      : photos.map((_, i) => ({ at: i / frames, active: i === posterIndex, section: false }))
+      : photos.map((_, i) => ({
+          at: frames > 1 ? i / (frames - 1) : 0,
+          active: i === posterIndex,
+          section: false
+        }))
+
   const tool =
-    'inline-grid size-8 shrink-0 place-items-center border border-white/25 bg-[#07111f]/75 hover:border-white aria-pressed:text-[#eac18a]'
+    'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 border border-white/14 bg-black/42 px-2.5 text-[10px] tracking-[0.14em] text-white/85 backdrop-blur-md transition-colors hover:border-white/38 hover:bg-black/68 hover:text-white aria-pressed:border-[#d9ad7d]/60 aria-pressed:text-[#f0cb98]'
+  const iconTool =
+    'inline-grid size-8 shrink-0 place-items-center border border-white/14 bg-black/42 text-white/85 backdrop-blur-md transition-colors hover:border-white/38 hover:bg-black/68 hover:text-white aria-pressed:border-[#d9ad7d]/60 aria-pressed:text-[#f0cb98]'
   const frame = (n: number) => String(n).padStart(3, '0')
+  const isScreening = !!status || preparing
+  const seatBadge = `ROW ${ROW_LABELS[sceneState.seat.row]} / ${String(sceneState.seat.col + 1).padStart(2, '0')}`
+
   return (
     <div
       ref={container}
-      className="cinema-screen relative h-full w-full overflow-hidden bg-[#07111f] text-[#e9eef2]"
+      data-view-mode={sceneState.mode}
+      data-screening={isScreening}
+      className="cinema-screen relative h-full w-full overflow-hidden bg-[#040405] text-[#f2eee7]"
     >
-      <div className="iris-shutter pointer-events-none absolute inset-0 z-10" aria-hidden />
       {webglFailed && (
         <div
           ref={fallback}
           className="absolute inset-0 grid place-items-center [&>canvas]:max-h-full [&>canvas]:w-full [&>canvas]:object-contain"
         />
       )}
-      <div className="pointer-events-none absolute inset-3 z-20 sm:inset-5 screen-hud">
-        <CornerBrackets size={20} className="!text-white/45" />
-        <header className="absolute inset-x-3 top-1 flex items-center justify-between gap-1 text-[9px] font-medium tabular-nums tracking-widest sm:inset-x-6 sm:text-[11px]">
-          <div data-phase={phase} role="status" className="flex min-w-0 items-center gap-2">
-            <i
-              className={
-                'size-1.5 shrink-0 ' +
-                (status?.recording
-                  ? 'bg-nikon animate-pulse'
-                  : preparing
-                    ? 'bg-[#d9b38a]'
-                    : status
-                      ? 'bg-[#b7cfbd]'
-                      : 'bg-white/60')
-              }
-            />
-            <span className="truncate">SCREEN / {english}</span>
-            {zh && <span className="hidden text-white/65 md:inline">/ {t('phase.' + phase)}</span>}
-            {webglFailed && <span> / 2D</span>}
+
+      {/* Pixel-aligned 2D Architectural Hall Plan overlay (visible in 'plan' mode) */}
+      {!webglFailed && (
+        <HallPlanOverlay
+          mode={sceneState.mode}
+          layout={planLayout}
+          seat={sceneState.seat}
+          onSelectSeat={handleSelectSeat}
+          onHoverSeat={handleHoverSeat}
+          onEnterSeat={handleEnterSeat}
+        />
+      )}
+
+      {/* Floating optical-bokeh 3-row Mini Seat Navigator (visible in 'pov' mode) */}
+      {!webglFailed && (
+        <MiniSeatNavigator
+          mode={sceneState.mode}
+          seat={sceneState.seat}
+          quiet={isScreening}
+          showHint={!hasInteracted && !isScreening}
+          onSelectSeat={handleSelectSeat}
+        />
+      )}
+
+      {/* Unobstructed architectural darkroom HUD (never collides with ceiling pinhole lights) */}
+      <div className="screen-hud pointer-events-none absolute inset-0 z-30 flex flex-col justify-between p-4 sm:p-6">
+        {/* Top bar: Hall identity + telemetry + glass instrument rail */}
+        <header className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2.5 text-[11px] font-medium tracking-[0.16em] text-white/95 sm:text-[13px]">
+              <i
+                className={clsx(
+                  'size-1.5 shrink-0',
+                  status?.recording
+                    ? 'animate-pulse bg-nikon'
+                    : preparing
+                      ? 'bg-[#d9ad7d]'
+                      : status
+                        ? 'bg-[#9bb39c]'
+                        : 'bg-[#d9ad7d]/85'
+                )}
+              />
+              <span className="truncate">{zh ? '私人放映厅 / HALL 01' : 'SCREENING HALL 01'}</span>
+            </div>
+            <div
+              data-phase={phase}
+              role="status"
+              className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] tracking-[0.14em] text-white/55 tabular-nums"
+            >
+              <span>{english}</span>
+              {zh && <span className="hidden sm:inline">/ {t('phase.' + phase)}</span>}
+              {!webglFailed && (
+                <>
+                  <span className="text-white/25">/</span>
+                  <span className="font-mono text-[#f0cb98]/90">{seatBadge}</span>
+                </>
+              )}
+              {webglFailed && <span>/ 2D</span>}
+            </div>
           </div>
-          <div className="pointer-events-auto flex items-center gap-1.5">
-            <time className="mr-1 font-mono text-[12px] tracking-[.12em] sm:mr-3 sm:text-[15px]">
+
+          <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2">
+            <time className="mr-1 hidden font-mono text-[13px] tracking-[0.12em] text-white/80 tabular-nums md:inline">
               {timecode}
             </time>
-            {theater && (status || preparing) && (
-              <button className={tool} aria-label={t('stop')} title={t('stop')} onClick={onStop}>
-                <Square size={12} />
+
+            {!webglFailed && (sceneState.gazeOffCenter || sceneState.zoomed) && sceneState.mode === 'pov' && (
+              <button
+                type="button"
+                className={tool}
+                title={t('seats.recenter')}
+                aria-label={t('seats.recenter')}
+                onClick={() => sceneRef.current?.resetLook()}
+              >
+                <Crosshair size={13} />
+                <span className="hidden lg:inline">{t('seats.recenter')}</span>
               </button>
             )}
+
+            {!webglFailed && (
+              <button
+                type="button"
+                className={clsx(
+                  tool,
+                  sceneState.mode === 'plan' &&
+                    'border-[#d9ad7d]/68 bg-[#d9ad7d]/18 text-[#fae2c0] hover:bg-[#d9ad7d]/28'
+                )}
+                title={sceneState.mode === 'plan' ? t('seats.enterPov') : t('seats.hallPlan')}
+                onClick={handleToggleMode}
+              >
+                {sceneState.mode === 'plan' ? <Eye size={13} /> : <Grid2X2 size={13} />}
+                <span className="hidden sm:inline">
+                  {sceneState.mode === 'plan' ? t('seats.enterPov') : t('seats.hallPlan')}
+                </span>
+              </button>
+            )}
+
+            {!webglFailed && !isScreening && sceneState.mode === 'pov' && (
+              <button
+                type="button"
+                className={iconTool}
+                aria-pressed={sceneState.houseDimmed}
+                title={sceneState.houseDimmed ? t('seats.lightsUp') : t('seats.lightsDim')}
+                aria-label={sceneState.houseDimmed ? t('seats.lightsUp') : t('seats.lightsDim')}
+                onClick={handleToggleHouseLights}
+              >
+                <LampFloor size={14} />
+              </button>
+            )}
+
+            {theater && (status || preparing) && (
+              <button
+                type="button"
+                className={iconTool}
+                aria-label={t('stop')}
+                title={t('stop')}
+                onClick={onStop}
+              >
+                <Square size={12} className="fill-nikon stroke-nikon" />
+              </button>
+            )}
+
             {theater && !status && !preparing && onPlay && (
-              <button className={tool} aria-label={t('preview')} title={t('preview')} onClick={onPlay}>
+              <button
+                type="button"
+                className={iconTool}
+                aria-label={t('preview')}
+                title={t('preview')}
+                onClick={onPlay}
+              >
                 <Play size={14} />
               </button>
             )}
+
             <button
-              className={tool}
+              type="button"
+              className={iconTool}
               aria-pressed={muted}
               title={t('mute')}
               aria-label={t('mute')}
@@ -210,8 +445,10 @@ export function CinemaStage({
             >
               {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
             </button>
+
             <button
-              className={tool}
+              type="button"
+              className={iconTool}
               aria-pressed={theater}
               title={t('theater')}
               aria-label={t('theater')}
@@ -221,51 +458,43 @@ export function CinemaStage({
             </button>
           </div>
         </header>
-        <div className="absolute left-4 top-14 hidden text-[9px] uppercase tracking-[.25em] text-white/60 sm:block">
-          <span className="text-[#eac18a]">CUE 01</span>
-          <span className="mx-2 text-white/25">/</span>
-          {frames ? `${String(frames).padStart(2, '0')} FRAME REEL` : 'EMPTY REEL'}
-        </div>
-        <div className="absolute right-4 top-14 hidden text-right text-[9px] uppercase tracking-[.25em] text-white/45 sm:block">
-          <div>LOCAL LIGHT / 24FPS FEEL</div>
-          <div className="mt-1 text-[#eac18a]">{finished ? 'HOUSE LIGHTS' : 'PROJECTOR LOCK'}</div>
-        </div>
-        <span className="inspect-hint absolute bottom-[74px] left-1/2 -translate-x-1/2 border border-white/25 bg-[#07111f]/85 px-3 py-1.5 text-[10px] tracking-[.12em] opacity-0 transition-opacity">
-          {t('zoom')}
-          {zh && ' / SCROLL TO INSPECT'}
-        </span>
-        <div className="absolute inset-x-4 bottom-1 text-[10px] leading-5 tabular-nums sm:inset-x-6 sm:text-[11px]">
+
+        {/* Bottom transport metadata & interactive frame scrubber */}
+        <footer className="mt-auto text-[10px] leading-5 tabular-nums sm:text-[11px]">
           <div className="mb-1 flex items-center justify-between gap-3">
-            <span className="truncate text-white/85">
+            <span className="truncate text-white/80">
               {caption ||
                 (!frames
                   ? '1920 × 1080 / 30 FPS'
                   : finished
                     ? 'FIN'
-                    : status?.segmentKind?.toUpperCase())}
+                    : status?.segmentKind?.toUpperCase() || t('phase.standby'))}
             </span>
-            <span className="shrink-0 tracking-widest">
+            <span className="shrink-0 font-mono tracking-[0.16em] text-white/75">
               FRAME {frame(ordinal)} / {frame(frames)}
             </span>
           </div>
           <div className="relative flex h-5 items-center focus-within:outline focus-within:outline-white/60">
-            <div className="h-px w-full bg-white/25">
-              <div className="h-0.5 bg-nikon" style={{ width: progress * 100 + '%' }} />
+            <div className="h-px w-full bg-white/22">
+              <div
+                className="h-[2px] bg-nikon transition-[width] duration-75"
+                style={{ width: `${Math.max(0, Math.min(1, progress)) * 100}%` }}
+              />
             </div>
             {ticks.map((tick, i) => (
               <i
                 key={i}
-                style={{ left: tick.at * 100 + '%' }}
-                className={
-                  'absolute w-px ' +
-                  (tick.active
+                style={{ left: `${tick.at * 100}%` }}
+                className={clsx(
+                  'absolute w-px transition-colors',
+                  tick.active
                     ? 'h-3 bg-nikon'
                     : (tick.section ? 'h-2.5 ' : 'h-1.5 ') +
-                      (tick.at < progress ? 'bg-nikon' : 'bg-white/55'))
-                }
+                        (tick.at <= progress ? 'bg-nikon/85' : 'bg-white/45')
+                )}
               />
             ))}
-            {seekable && (
+            {seekablePlayback && (
               <input
                 type="range"
                 aria-label={t('seek')}
@@ -278,8 +507,21 @@ export function CinemaStage({
                 className="pointer-events-auto absolute inset-0 h-full w-full cursor-pointer opacity-0"
               />
             )}
+            {seekableStandby && (
+              <input
+                type="range"
+                aria-label={t('seek')}
+                aria-valuetext={`${posterIndex + 1} / ${frames}`}
+                min={0}
+                max={frames - 1}
+                step={1}
+                value={posterIndex}
+                onChange={(e) => onStripClick(Number(e.target.value))}
+                className="pointer-events-auto absolute inset-0 h-full w-full cursor-pointer opacity-0"
+              />
+            )}
           </div>
-        </div>
+        </footer>
       </div>
     </div>
   )
