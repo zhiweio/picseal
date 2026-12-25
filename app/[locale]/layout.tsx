@@ -79,7 +79,17 @@ export async function generateMetadata({
       siteName: 'PICSEAL',
       images: [{ url: '/api/og', width: 1200, height: 630, alt: 'PICSEAL / Photo Archive' }]
     },
-    icons: { icon: '/logo.png' },
+    icons: {
+      icon: [
+        { url: '/assets/brand/favicon.ico', sizes: 'any' },
+        { url: '/assets/brand/favicon.svg', type: 'image/svg+xml' },
+        { url: '/assets/brand/favicon-32x32.png', sizes: '32x32', type: 'image/png' }
+      ],
+      apple: [
+        { url: '/assets/brand/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }
+      ],
+      shortcut: '/assets/brand/favicon.ico'
+    },
     title: {
       default: locale === 'zh' ? 'PICSEAL / 影像档案终端' : 'PICSEAL / Photo Archive',
       template: '%s / PICSEAL'

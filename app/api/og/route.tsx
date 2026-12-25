@@ -37,7 +37,7 @@ export async function GET(): Promise<ImageResponse> {
         style={{ position: 'absolute', right: -8, top: 25 }}
       />
       <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-        <SealMark size={60} accent="#edb779" />
+        <SealMark size={60} accent="#E5241D" />
         <div style={{ display: 'flex', flexDirection: 'column' }}>
           <span style={{ fontSize: 78, letterSpacing: 10 }}>PICSEAL</span>
           <span style={{ fontSize: 21, letterSpacing: 6, color: '#edb779' }}>PHOTO ARCHIVE</span>

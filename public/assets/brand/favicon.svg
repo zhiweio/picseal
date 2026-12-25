@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+  <defs>
+    <radialGradient id="rubyGlow" cx="70%" cy="70%" r="42%">
+      <stop offset="0%" stop-color="#FF241A" stop-opacity="0.5"/>
+      <stop offset="100%" stop-color="#FF241A" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="64" height="64" fill="#0D0E10"/>
+  <rect x="8" y="8" width="48" height="48" fill="#8A929C" fill-opacity="0.22"/>
+  <rect x="8" y="8" width="48" height="48" fill="url(#rubyGlow)"/>
+  <rect x="8" y="8" width="48" height="48" stroke="#E8ECF2" stroke-width="3.2"/>
+  <circle cx="42.5" cy="42.5" r="8.8" fill="#EB241A"/>
+</svg>

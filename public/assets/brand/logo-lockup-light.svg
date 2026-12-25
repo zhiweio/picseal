@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 72" width="340" height="72" fill="none">
+  <!-- PICSEAL Horizontal Lockup · Light Background -->
+  <defs>
+    <radialGradient id="sealGlowLight" cx="72%" cy="72%" r="48%">
+      <stop offset="0%" stop-color="#E5241D" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#E5241D" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <g transform="translate(10, 12)">
+    <rect x="1.5" y="1.5" width="45" height="45" fill="#141416" fill-opacity="0.05" stroke="#141416" stroke-width="2.4"/>
+    <rect x="1.5" y="1.5" width="45" height="45" fill="url(#sealGlowLight)"/>
+    <rect x="5.5" y="5.5" width="37" height="37" stroke="#141416" stroke-opacity="0.18" stroke-width="1"/>
+    <circle cx="33" cy="33" r="7.2" fill="#E5241D"/>
+  </g>
+  <text x="78" y="42" fill="#141416" font-family="'MiSans', 'Archivo', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif" font-size="31" font-weight="700" letter-spacing="6.2">PICSEAL</text>
+  <text x="80" y="57" fill="#6B7280" font-family="'MiSans', 'Archivo', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif" font-size="9.5" font-weight="500" letter-spacing="3.2">PHOTO ARCHIVE TERMINAL</text>
+</svg>

@@ -1,8 +1,8 @@
-/** Four register plates around the open image plane. */
+/** Optical glass plate with a vermilion seal at the lower-right corner. */
 export function SealMark({
   className,
   size,
-  accent = 'var(--accent)'
+  accent = '#E5241D'
 }: {
   className?: string
   size?: number
@@ -13,12 +13,30 @@ export function SealMark({
       width={size}
       height={size}
       viewBox="0 0 36 36"
-      fill="currentColor"
+      fill="none"
       className={className}
       aria-hidden
     >
-      <path d="M0 0H24L14 10H0z M36 0V24L26 14V0z M36 36H12L22 26H36z M0 36V12L10 22V36z" />
-      <path d="M13 13H23V23H13Z" fill={accent} />
+      <rect
+        x="2.25"
+        y="2.25"
+        width="31.5"
+        height="31.5"
+        fill="currentColor"
+        fillOpacity="0.08"
+        stroke="currentColor"
+        strokeWidth="2.2"
+      />
+      <rect
+        x="5"
+        y="5"
+        width="26"
+        height="26"
+        stroke="currentColor"
+        strokeOpacity="0.22"
+        strokeWidth="0.9"
+      />
+      <circle cx="24.2" cy="24.2" r="5.2" fill={accent} />
     </svg>
   )
 }
